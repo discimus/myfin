@@ -9,7 +9,7 @@ import { buildBalanceSeries, combineBalanceSeries } from '../../core/domain/bala
 import { normalizeText } from '../../core/domain/category.js';
 import { recordMerchantCategory } from '../../core/domain/merchant-memory.js';
 import { Transaction } from '../../core/domain/transaction.js';
-import { toIsoDate } from '../../core/utils/date.js';
+import { formatDate, toIsoDate } from '../../core/utils/date.js';
 import { endOfMonth } from '../../core/utils/period.js';
 import { formatInteger } from '../../core/utils/number.js';
 import { AccountDialog } from '../components/account-dialog.js';
@@ -19,6 +19,7 @@ import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { createOption } from '../dom.js';
 import { FileInput } from '../components/file-input.js';
 import { ImportReviewDialog } from '../components/import-review-dialog.js';
+import { ImportsPanel } from '../components/imports-panel.js';
 import { InsightsPanel } from '../components/insights-panel.js';
 import { BudgetPanel } from '../components/budget-panel.js';
 import { PeriodSelector } from '../components/period-selector.js';
@@ -54,6 +55,7 @@ export class MainView {
   #dashboardPresenter;
   #transactionsPanel;
   #comparisonPanel;
+  #importsPanel;
   #accountsPanel;
   #accountDialog;
   #confirmDialog;
@@ -67,6 +69,7 @@ export class MainView {
   #account = null;
   #accounts = [];
   #imports = [];
+  #importLogs = [];
   #importTransactions = [];
   #snapshots = [];
   #selectedAccountId = 'all';
@@ -77,6 +80,10 @@ export class MainView {
   #dashboard = null;
   #activeFileName = '';
   #pendingFileName = '';
+  #pendingResult = null;
+  #pendingDuplicateImport = null;
+  #parseDurationMs = null;
+  #processStartedAt = 0;
 
   /**
    * @param {{
@@ -178,10 +185,13 @@ export class MainView {
       list: this.#elements.comparisonList,
       onAction: (categoryId) => this.#handleComparisonAction(categoryId),
     });
+    this.#importsPanel = new ImportsPanel({
+      elements: this.#elements.importLogs,
+      onAction: (action, entry) => this.#handleImportLogAction(action, entry),
+    });
     this.#accountsPanel = new AccountsPanel({
       elements: this.#elements.accounts,
       onAction: (action, accountId) => this.#handleAccountAction(action, accountId),
-      onImportAction: (action, importId) => this.#handleImportAction(action, importId),
     });
     this.#transactionDialog = new TransactionDetailDialog({
       dialog: this.#elements.transactionDialog,
@@ -195,6 +205,7 @@ export class MainView {
       elements: this.#elements.importReviewElements,
       onConfirm: (input) => this.#handleImportConfirm(input),
       onCancel: () => this.#handleImportCancel(),
+      onOpenImports: (duplicateImport) => this.#handleDuplicateOpen(duplicateImport),
     });
     this.#accountDialog = new AccountDialog({
       dialog: this.#elements.accountDialog,
@@ -323,6 +334,7 @@ export class MainView {
         transactions: this.#get('#panel-transactions'),
         insights: this.#get('#panel-insights'),
         accounts: this.#get('#panel-accounts'),
+        imports: this.#get('#panel-imports'),
         budget: this.#get('#panel-budget'),
       },
       accountInfo: this.#get('#account-info'),
@@ -394,9 +406,16 @@ export class MainView {
         summary: this.#get('#accounts-summary'),
         list: this.#get('#accounts-list'),
         empty: this.#get('#accounts-empty'),
-        imports: this.#get('#imports-list'),
-        importsEmpty: this.#get('#imports-empty'),
         newAccount: this.#get('#new-account'),
+      },
+      importLogs: {
+        summary: this.#get('#imports-log-summary'),
+        list: this.#get('#imports-log-list'),
+        empty: this.#get('#imports-log-empty'),
+        search: this.#get('#imports-log-search'),
+        status: this.#get('#imports-log-status'),
+        account: this.#get('#imports-log-account'),
+        clear: this.#get('#imports-log-clear'),
       },
       importReviewDialog: this.#get('#import-review'),
       importReviewElements: {
@@ -406,6 +425,12 @@ export class MainView {
         duplicates: this.#get('#review-duplicates'),
         historyDuplicates: this.#get('#review-history-duplicates'),
         ledger: this.#get('#review-ledger'),
+        duplicate: this.#get('#review-duplicate'),
+        duplicateMessage: this.#get('#review-duplicate-message'),
+        openImports: this.#get('#review-open-imports'),
+        form: this.#get('#review-form'),
+        warningsSection: this.#get('#review-warnings-section'),
+        saveOptions: this.#get('#review-save-options'),
         warnings: this.#get('#review-warnings'),
         accountSelect: this.#get('#review-account-select'),
         accountNote: this.#get('#review-account-note'),
@@ -506,18 +531,28 @@ export class MainView {
     }
 
     this.#processing = true;
+    this.#processStartedAt = performance.now();
+    this.#parseDurationMs = null;
+    this.#pendingResult = null;
+    this.#pendingDuplicateImport = null;
     this.#pendingFileName = file.name;
     this.#fileInput.setFileName(file.name);
     this.#clearAlert();
     this.#setBusy(true);
 
+    let parsedResult = null;
+    let matchedAccount = null;
+
     try {
       const result = await this.#parseOfxFile.execute(file);
+      parsedResult = result;
       await this.#loadLedger();
+      this.#parseDurationMs = Math.round(performance.now() - this.#processStartedAt);
       const preferred = this.#preferredAccountId
         ? this.#accountById(this.#preferredAccountId)
         : null;
-      const matchedAccount = preferred ?? this.#findAccountForBank(result.account);
+      matchedAccount = preferred ?? this.#findAccountForBank(result.account);
+      this.#pendingResult = result;
 
       if (skipReview) {
         const activated = await this.#handleImportConfirm({
@@ -559,12 +594,45 @@ export class MainView {
           this.#countHistoryDuplicates(account.id, result.transactions),
         ]),
       );
-      const duplicateImport = this.#imports.find(
-        (record) =>
-          result.fileHash &&
-          record.fileHash === result.fileHash &&
-          (!matchedAccount || record.accountId === matchedAccount.id),
-      );
+      const duplicateImport =
+        matchedAccount && result.fileHash
+          ? this.#imports.find(
+              (record) =>
+                record.accountId === matchedAccount.id && record.fileHash === result.fileHash,
+            )
+          : null;
+      const duplicateInOtherAccount =
+        result.fileHash &&
+        this.#imports.find(
+          (record) =>
+            record.fileHash === result.fileHash &&
+            (!matchedAccount || record.accountId !== matchedAccount.id),
+        );
+
+      if (duplicateInOtherAccount) {
+        result.warnings.push(
+          `Este arquivo já foi importado na conta "${
+            this.#accountById(duplicateInOtherAccount.accountId)?.nickname ?? 'outra conta'
+          }". A importação continua permitida nesta conta.`,
+        );
+      }
+
+      if (duplicateImport) {
+        this.#pendingDuplicateImport = duplicateImport;
+        await this.#recordImportLog(
+          this.#createImportLog({
+            status: 'duplicate',
+            result,
+            account: matchedAccount,
+            importId: duplicateImport.id,
+            historyDuplicateCount: historyDuplicates,
+            message: `Arquivo idêntico já importado em ${formatDate(
+              duplicateImport.importedAt,
+            )} na mesma conta.`,
+          }),
+        );
+      }
+
       this.#importReview.open({
         result,
         accounts: this.#accountSummaries(),
@@ -579,6 +647,18 @@ export class MainView {
       }
 
       const message = this.#messageFor(error);
+      this.#parseDurationMs =
+        this.#parseDurationMs ?? Math.round(performance.now() - this.#processStartedAt);
+      await this.#recordImportLog(
+        this.#createImportLog({
+          status: 'failed',
+          result: parsedResult,
+          file,
+          account: matchedAccount,
+          message,
+          code: error?.name ?? 'import-error',
+        }),
+      );
       this.#showAlert(message);
       this.#announce(message);
 
@@ -605,6 +685,8 @@ export class MainView {
     openingDate = null,
     saveRawFile = false,
   }) => {
+    let resolvedAccount = null;
+
     try {
       if (!remember || !this.#ledgerAvailable) {
         const account = accountId
@@ -622,6 +704,7 @@ export class MainView {
         this.#activeFileName = result.fileName ?? this.#pendingFileName;
         this.#fileInput.setFileName(this.#activeFileName);
         this.#pendingFileName = '';
+        this.#pendingResult = null;
 
         if (!this.#ledgerAvailable) {
           this.#snackbar.show(
@@ -629,6 +712,14 @@ export class MainView {
             { duration: 8000 },
           );
         } else {
+          await this.#recordImportLog(
+            this.#createImportLog({
+              status: 'temporary',
+              result,
+              account,
+              message: 'Importação aberta sem salvar no histórico.',
+            }),
+          );
           this.#snackbar.show('Importação aberta apenas nesta sessão; nada foi salvo.', {
             duration: 7000,
           });
@@ -646,6 +737,7 @@ export class MainView {
         accountId,
         newAccount,
       });
+      resolvedAccount = account;
       const importId = `imp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       const existingSnapshots = this.#snapshots.filter(
         (snapshot) => snapshot.accountId === account.id,
@@ -703,6 +795,7 @@ export class MainView {
           : null;
 
       const dates = result.transactions.map((transaction) => transaction.isoDate).sort();
+      const historyDuplicateCount = this.#countHistoryDuplicates(account.id, result.transactions);
       const importRecord = {
         id: importId,
         accountId: account.id,
@@ -714,7 +807,7 @@ export class MainView {
         periodTo: dates[dates.length - 1] ?? null,
         transactionCount: result.transactions.length,
         duplicateCount: result.duplicates ?? 0,
-        historyDuplicateCount: this.#countHistoryDuplicates(account.id, result.transactions),
+        historyDuplicateCount,
         ledgerBalance: result.ledgerBalance ?? null,
         ledgerDate: result.ledgerDate ? toIsoDate(result.ledgerDate) : null,
         reconciliationDelta: reconciliation?.delta ?? null,
@@ -736,22 +829,69 @@ export class MainView {
         sequence: index,
       }));
 
-      await this.#ledgerRepository.saveImport({
+      const successLog = this.#createImportLog({
+        status: 'success',
+        result,
+        account,
+        importId,
+        historyDuplicateCount,
+        transactionCount: result.transactions.length,
+      });
+      successLog.id = `log-${importId}`;
+      successLog.createdAt = importRecord.importedAt;
+      successLog.fileName = importRecord.fileName;
+      successLog.fileHash = importRecord.fileHash;
+      successLog.fileSize = importRecord.fileSize;
+      successLog.duplicateCount = importRecord.duplicateCount;
+      successLog.historyDuplicateCount = importRecord.historyDuplicateCount;
+      successLog.periodFrom = importRecord.periodFrom;
+      successLog.periodTo = importRecord.periodTo;
+      successLog.rawFileStored = importRecord.rawFileStored;
+      successLog.source = 'ofx';
+
+      const outcome = await this.#ledgerRepository.saveImport({
         account: account.toJSON(),
         importRecord,
         transactions: records,
         snapshots: snapshots.map((snapshot) => snapshot.toJSON()),
+        logRecord: successLog,
       });
+
+      if (!outcome.created) {
+        await this.#recordImportLog(
+          this.#createImportLog({
+            status: 'duplicate',
+            result,
+            account,
+            importId: outcome.import.id,
+            historyDuplicateCount,
+            message: 'Arquivo detectado como duplicado no momento da gravação.',
+          }),
+        );
+        this.#pendingResult = null;
+        this.#pendingDuplicateImport = null;
+        this.#pendingFileName = '';
+        this.#snackbar.show('Este arquivo já estava importado nesta conta.', {
+          actionLabel: 'Ver importações',
+          onAction: () => this.#tabs.setActive('imports'),
+          duration: 7000,
+        });
+        this.#fileInput.setFileName(this.#activeFileName);
+        return false;
+      }
+
       await this.#loadLedger();
       this.#selectedAccountId = account.id;
       writeSelectedAccount(this.#selectedAccountId);
       this.#activeFileName = importRecord.fileName;
       this.#fileInput.setFileName(this.#activeFileName);
       this.#pendingFileName = '';
+      this.#pendingResult = null;
+      this.#pendingDuplicateImport = null;
       this.#activateLedger({ resetFilters: true });
       this.#snackbar.show('Importação salva no histórico.', {
-        actionLabel: 'Ver contas',
-        onAction: () => this.#tabs.setActive('accounts'),
+        actionLabel: 'Ver importações',
+        onAction: () => this.#tabs.setActive('imports'),
         duration: 7000,
       });
       this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -759,15 +899,44 @@ export class MainView {
       return true;
     } catch (error) {
       console.error(error);
+      await this.#recordImportLog(
+        this.#createImportLog({
+          status: 'failed',
+          result,
+          account: resolvedAccount,
+          message:
+            error instanceof AppError
+              ? error.message
+              : 'Não foi possível abrir o painel com este extrato.',
+          code: error?.name ?? 'save-error',
+        }),
+      );
+      this.#pendingResult = null;
+      this.#pendingDuplicateImport = null;
       this.#showAlert('Não foi possível abrir o painel com este extrato.');
 
       return false;
     }
   };
 
-  #handleImportCancel = () => {
+  #handleImportCancel = async () => {
+    const pending = this.#pendingResult;
+    const duplicate = this.#pendingDuplicateImport;
+
+    if (pending && !duplicate) {
+      await this.#recordImportLog(
+        this.#createImportLog({
+          status: 'cancelled',
+          result: pending,
+          message: 'Revisão da importação cancelada.',
+        }),
+      );
+    }
+
     this.#announce('Importação cancelada.');
     this.#pendingFileName = '';
+    this.#pendingResult = null;
+    this.#pendingDuplicateImport = null;
     this.#preferredAccountId = null;
 
     if (!this.#dashboard) {
@@ -776,6 +945,19 @@ export class MainView {
     } else {
       this.#fileInput.setFileName(this.#activeFileName);
     }
+  };
+
+  #handleDuplicateOpen = (duplicateImport) => {
+    this.#tabs.setActive('imports');
+
+    if (duplicateImport?.accountId) {
+      this.#importsPanel.setAccountFilter(duplicateImport.accountId);
+    }
+
+    this.#pendingResult = null;
+    this.#pendingDuplicateImport = null;
+    this.#pendingFileName = '';
+    this.#fileInput.setFileName(this.#activeFileName);
   };
 
   /**
@@ -869,11 +1051,78 @@ export class MainView {
     });
   }
 
+  async #recordImportLog(log) {
+    if (!this.#ledgerAvailable) {
+      return;
+    }
+
+    try {
+      await this.#ledgerRepository.saveImportLog(log);
+      this.#importLogs.unshift(log);
+      this.#renderImports();
+    } catch (error) {
+      console.warn('Não foi possível registrar o log de importação.', error);
+    }
+  }
+
+  /**
+   * @param {{
+   *   status: 'success'|'temporary'|'cancelled'|'failed'|'duplicate',
+   *   result?: Object|null,
+   *   file?: { name?: string, size?: number }|null,
+   *   account?: Object|null,
+   *   importId?: string|null,
+   *   message?: string|null,
+   *   code?: string|null,
+   *   historyDuplicateCount?: number,
+   *   transactionCount?: number|null
+   * }} input
+   * @returns {Object}
+   */
+  #createImportLog({
+    status,
+    result = null,
+    file = null,
+    account = null,
+    importId = null,
+    message = null,
+    code = null,
+    historyDuplicateCount = 0,
+    transactionCount = null,
+  }) {
+    const dates = (result?.transactions ?? []).map((transaction) => transaction.isoDate).sort();
+    const accountLabel =
+      account?.nickname || account?.displayLabel || result?.account?.displayLabel || null;
+
+    return {
+      id: `log-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+      status,
+      fileName: result?.fileName ?? file?.name ?? this.#pendingFileName ?? null,
+      fileSize: result?.fileSize ?? file?.size ?? null,
+      fileHash: result?.fileHash ?? null,
+      accountId: account?.id ?? null,
+      accountLabel,
+      importId,
+      transactionCount: transactionCount ?? (result?.transactions ? result.transactions.length : 0),
+      duplicateCount: result?.duplicates ?? 0,
+      historyDuplicateCount,
+      warningCount: result?.warnings?.length ?? 0,
+      periodFrom: dates[0] ?? null,
+      periodTo: dates[dates.length - 1] ?? null,
+      durationMs: this.#parseDurationMs,
+      source: result ? 'ofx' : 'file',
+      message,
+      code,
+    };
+  }
+
   async #loadLedger() {
     try {
       const data = await this.#ledgerRepository.load();
       this.#accounts = data.accounts.map((record) => new Account(record));
       this.#imports = data.imports;
+      this.#importLogs = data.importLogs ?? [];
       this.#importTransactions = data.importTransactions;
       this.#snapshots = data.snapshots.map((record) => new BalanceSnapshot(record));
       this.#ledgerAvailable = true;
@@ -881,6 +1130,7 @@ export class MainView {
       this.#ledgerAvailable = false;
       this.#accounts = [];
       this.#imports = [];
+      this.#importLogs = [];
       this.#importTransactions = [];
       this.#snapshots = [];
       console.warn('Armazenamento local indisponível; usando memória.', error);
@@ -1230,19 +1480,74 @@ export class MainView {
         reconciliationDelta,
       };
     });
-    const imports = this.#imports.map((record) => ({
-      ...record,
-      accountLabel:
-        this.#accountById(record.accountId)?.nickname ??
-        this.#accountById(record.accountId)?.displayLabel ??
-        'Conta removida',
-    }));
-
     this.#accountsPanel.setData({
       accounts,
-      imports,
       selectedAccountId: this.#selectedAccountId,
     });
+    this.#renderImports();
+  }
+
+  #renderImports() {
+    this.#importsPanel.setData({
+      entries: this.#buildImportLogEntries(),
+      accounts: this.#accounts,
+    });
+  }
+
+  #buildImportLogEntries() {
+    const accountMap = new Map(this.#accounts.map((account) => [account.id, account]));
+    const importMap = new Map(this.#imports.map((record) => [record.id, record]));
+    const loggedImportIds = new Set();
+
+    const entries = this.#importLogs.map((log) => {
+      if (log.status === 'success' && log.importId) {
+        loggedImportIds.add(log.importId);
+      }
+
+      const importRecord = log.importId ? importMap.get(log.importId) : null;
+      const accountId = log.accountId ?? importRecord?.accountId ?? null;
+      const account = accountId ? accountMap.get(accountId) : null;
+
+      return {
+        ...importRecord,
+        ...log,
+        accountId,
+        accountLabel:
+          log.accountLabel ??
+          account?.nickname ??
+          account?.displayLabel ??
+          importRecord?.accountLabel ??
+          (accountId ? 'Conta removida' : 'Conta não identificada'),
+        accountExists: Boolean(account),
+        importAvailable: Boolean(importRecord),
+      };
+    });
+
+    for (const importRecord of this.#imports) {
+      if (loggedImportIds.has(importRecord.id)) {
+        continue;
+      }
+
+      const account = accountMap.get(importRecord.accountId);
+      entries.push({
+        ...importRecord,
+        id: `import-${importRecord.id}`,
+        status: 'success',
+        createdAt: importRecord.importedAt,
+        accountLabel:
+          account?.nickname ??
+          account?.displayLabel ??
+          importRecord.accountLabel ??
+          'Conta removida',
+        accountExists: Boolean(account),
+        importAvailable: true,
+        warningCount: 0,
+      });
+    }
+
+    return entries.sort((first, second) =>
+      String(second.createdAt).localeCompare(String(first.createdAt)),
+    );
   }
 
   #handleAccountAction = async (action, accountId) => {
@@ -1264,6 +1569,12 @@ export class MainView {
     if (action === 'import') {
       this.#preferredAccountId = accountId;
       this.#elements.input.click();
+      return;
+    }
+
+    if (action === 'imports') {
+      this.#tabs.setActive('imports');
+      this.#importsPanel.setAccountFilter(accountId);
       return;
     }
 
@@ -1346,6 +1657,32 @@ export class MainView {
     } catch (error) {
       console.error(error);
       this.#showAlert('Não foi possível salvar a conta.');
+    }
+  };
+
+  #handleImportLogAction = (action, entry) => {
+    const importId = entry.importId ?? entry.id?.replace(/^import-/, '') ?? null;
+    const record = importId ? this.#imports.find((candidate) => candidate.id === importId) : null;
+
+    if (action === 'download' && record) {
+      downloadStoredImport(record);
+      return;
+    }
+
+    if (action === 'delete' && importId) {
+      this.#handleImportAction('delete', importId);
+      return;
+    }
+
+    if (
+      (action === 'transactions' || action === 'account') &&
+      entry.accountId &&
+      this.#accountById(entry.accountId)
+    ) {
+      this.#selectedAccountId = entry.accountId;
+      writeSelectedAccount(entry.accountId);
+      this.#activateLedger({ resetFilters: false, preserveTab: true });
+      this.#tabs.setActive(action === 'transactions' ? 'transactions' : 'accounts');
     }
   };
 
@@ -1756,6 +2093,7 @@ export class MainView {
     this.#account = null;
     this.#accounts = [];
     this.#imports = [];
+    this.#importLogs = [];
     this.#importTransactions = [];
     this.#snapshots = [];
     this.#selectedAccountId = 'all';
@@ -1764,12 +2102,15 @@ export class MainView {
     this.#dashboard = null;
     this.#activeFileName = '';
     this.#pendingFileName = '';
+    this.#pendingResult = null;
+    this.#pendingDuplicateImport = null;
     writeSelectedAccount('all');
     this.#fileInput.reset();
     this.#periodSelector.clear();
     this.#clearAlert();
     this.#dashboardPresenter.reset();
-    this.#accountsPanel.setData({ accounts: [], imports: [], selectedAccountId: 'all' });
+    this.#accountsPanel.setData({ accounts: [], selectedAccountId: 'all' });
+    this.#importsPanel.setData({ entries: [], accounts: [] });
     this.#syncAccountSelector();
     this.#elements.results.hidden = true;
     this.#elements.tip.hidden = false;
@@ -1845,6 +2186,7 @@ export class MainView {
     this.#transactionsPanel.destroy();
     this.#budgetPanel.destroy();
     this.#comparisonPanel.destroy();
+    this.#importsPanel.destroy();
     this.#accountsPanel.destroy();
     this.#transactionDialog.destroy();
     this.#importReview.destroy();

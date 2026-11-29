@@ -13,7 +13,6 @@ const SOURCE_LABELS = {
 export class AccountsPanel {
   #elements;
   #onAction;
-  #onImportAction;
 
   /**
    * @param {{
@@ -21,46 +20,32 @@ export class AccountsPanel {
    *     summary: HTMLElement,
    *     list: HTMLElement,
    *     empty: HTMLElement,
-   *     imports: HTMLElement,
-   *     importsEmpty: HTMLElement,
    *     newAccount: HTMLButtonElement
    *   },
-   *   onAction: (action: string, accountId: string) => void,
-   *   onImportAction: (action: string, importId: string) => void
+   *   onAction: (action: string, accountId: string) => void
    * }} options
    */
-  constructor({ elements, onAction, onImportAction }) {
+  constructor({ elements, onAction }) {
     this.#elements = elements;
     this.#onAction = onAction;
-    this.#onImportAction = onImportAction;
     this.#elements.newAccount.addEventListener('click', this.#handleNewAccount);
     this.#elements.list.addEventListener('click', this.#handleAccountClick);
-    this.#elements.imports.addEventListener('click', this.#handleImportClick);
   }
 
   /**
    * @param {{
    *   accounts: Array<Object>,
-   *   imports: Array<Object>,
    *   selectedAccountId?: string
    * }} input
    */
-  setData({ accounts = [], imports = [], selectedAccountId = 'all' }) {
+  setData({ accounts = [], selectedAccountId = 'all' }) {
     this.#elements.summary.textContent =
       accounts.length === 0
         ? 'Nenhuma conta salva.'
-        : `${formatInteger(accounts.length)} ${
-            accounts.length === 1 ? 'conta' : 'contas'
-          } · ${formatInteger(imports.length)} ${
-            imports.length === 1 ? 'importação' : 'importações'
-          }`;
+        : `${formatInteger(accounts.length)} ${accounts.length === 1 ? 'conta' : 'contas'}`;
     this.#elements.empty.hidden = accounts.length > 0;
-    this.#elements.importsEmpty.hidden = imports.length > 0;
     this.#elements.list.replaceChildren(
       ...accounts.map((account) => this.#createAccountCard(account, selectedAccountId)),
-    );
-    this.#elements.imports.replaceChildren(
-      ...imports.map((record) => this.#createImportRow(record)),
     );
   }
 
@@ -133,6 +118,7 @@ export class AccountsPanel {
     actions.append(
       this.#createAction('select', account.id, 'Ver transações'),
       this.#createAction('import', account.id, 'Importar extrato'),
+      this.#createAction('imports', account.id, 'Ver importações'),
       this.#createAction('snapshot', account.id, 'Ajustar saldo'),
       this.#createAction('edit', account.id, 'Editar'),
       this.#createAction('delete', account.id, 'Excluir', 'md-button--text'),
@@ -159,78 +145,6 @@ export class AccountsPanel {
     return button;
   }
 
-  /**
-   * @param {Object} record
-   * @returns {HTMLElement}
-   */
-  #createImportRow(record) {
-    const row = document.createElement('article');
-    row.className = 'md-card md-card--outlined import-row';
-
-    const main = document.createElement('div');
-    main.className = 'import-row__main';
-    const title = document.createElement('h4');
-    title.className = 'import-row__title';
-    title.textContent = record.fileName || 'Extrato sem nome';
-    const meta = document.createElement('p');
-    meta.className = 'import-row__meta';
-    const period =
-      record.periodFrom || record.periodTo
-        ? `${formatDate(record.periodFrom)} a ${formatDate(record.periodTo)}`
-        : 'Período não informado';
-    meta.textContent = `${record.accountLabel ?? 'Conta'} · ${
-      record.source === 'legacy' ? 'sessão anterior' : formatDate(record.importedAt)
-    } · ${period}`;
-    main.append(title, meta);
-
-    const numbers = document.createElement('div');
-    numbers.className = 'import-row__numbers';
-    const count = document.createElement('span');
-    count.textContent = `${formatInteger(record.transactionCount)} transações`;
-    const duplicates = document.createElement('span');
-    duplicates.textContent = record.duplicateCount
-      ? `${formatInteger(record.duplicateCount)} duplicata(s) no arquivo`
-      : 'Sem duplicatas no arquivo';
-    numbers.append(count, duplicates);
-
-    if (Number.isFinite(record.ledgerBalance) && record.ledgerBalance !== null) {
-      const ledger = document.createElement('span');
-      ledger.textContent = `Saldo do extrato: ${formatCurrency(
-        record.ledgerBalance,
-        record.currency,
-      )}`;
-      numbers.append(ledger);
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'import-row__actions';
-
-    if (record.rawFileStored) {
-      actions.append(this.#createImportAction('download', record.id, 'Baixar OFX'));
-    }
-
-    actions.append(this.#createImportAction('delete', record.id, 'Excluir', 'md-button--text'));
-    row.append(main, numbers, actions);
-    return row;
-  }
-
-  /**
-   * @param {string} action
-   * @param {string} importId
-   * @param {string} label
-   * @param {string} [variant]
-   * @returns {HTMLButtonElement}
-   */
-  #createImportAction(action, importId, label, variant = 'md-button--outlined') {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `md-button ${variant}`;
-    button.dataset.importAction = action;
-    button.dataset.importId = importId;
-    button.textContent = label;
-    return button;
-  }
-
   #handleNewAccount = () => {
     this.#onAction('new', '');
   };
@@ -243,18 +157,9 @@ export class AccountsPanel {
     }
   };
 
-  #handleImportClick = (event) => {
-    const button = event.target.closest('[data-import-action]');
-
-    if (button) {
-      this.#onImportAction(button.dataset.importAction, button.dataset.importId);
-    }
-  };
-
   destroy() {
     this.#elements.newAccount.removeEventListener('click', this.#handleNewAccount);
     this.#elements.list.removeEventListener('click', this.#handleAccountClick);
-    this.#elements.imports.removeEventListener('click', this.#handleImportClick);
   }
 }
 

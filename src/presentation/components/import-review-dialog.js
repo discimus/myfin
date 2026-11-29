@@ -11,7 +11,9 @@ export class ImportReviewDialog {
   #elements;
   #onConfirm;
   #onCancel;
+  #onOpenImports;
   #pending = null;
+  #duplicateImport = null;
   #accounts = [];
   #historyDuplicatesByAccount = {};
   #historyDuplicates = 0;
@@ -26,6 +28,12 @@ export class ImportReviewDialog {
    *     duplicates: HTMLElement,
    *     historyDuplicates: HTMLElement,
    *     ledger: HTMLElement,
+   *     duplicate: HTMLElement,
+   *     duplicateMessage: HTMLElement,
+   *     openImports: HTMLButtonElement,
+   *     form: HTMLElement,
+   *     warningsSection: HTMLElement,
+   *     saveOptions: HTMLElement,
    *     warnings: HTMLElement,
    *     accountSelect: HTMLSelectElement,
    *     accountNote: HTMLElement,
@@ -60,14 +68,16 @@ export class ImportReviewDialog {
    *     remember: boolean,
    *     saveRawFile: boolean
    *   }) => void,
-   *   onCancel: () => void
+   *   onCancel: () => void,
+   *   onOpenImports?: (duplicateImport: Object) => void
    * }} options
    */
-  constructor({ dialog, elements, onConfirm, onCancel }) {
+  constructor({ dialog, elements, onConfirm, onCancel, onOpenImports }) {
     this.#dialog = dialog;
     this.#elements = elements;
     this.#onConfirm = onConfirm;
     this.#onCancel = onCancel;
+    this.#onOpenImports = onOpenImports;
     this.#elements.confirm.addEventListener('click', this.#handleConfirm);
     this.#elements.cancel.addEventListener('click', this.#handleCancel);
     this.#elements.close.addEventListener('click', this.#handleCancel);
@@ -75,6 +85,7 @@ export class ImportReviewDialog {
     this.#elements.registerYes.addEventListener('change', this.#handleAccountChange);
     this.#elements.registerNo.addEventListener('change', this.#handleAccountChange);
     this.#elements.remember.addEventListener('change', this.#handleAccountChange);
+    this.#elements.openImports.addEventListener('click', this.#handleOpenImports);
     this.#dialog.addEventListener('cancel', this.#handleNativeCancel);
     this.#dialog.addEventListener('click', this.#handleBackdropClick);
   }
@@ -114,6 +125,7 @@ export class ImportReviewDialog {
   }) {
     this.#pending = result;
     this.#accounts = accounts;
+    this.#duplicateImport = duplicateImport;
     this.#historyDuplicates = historyDuplicates;
     this.#historyDuplicatesByAccount = historyDuplicatesByAccount;
     const dates = result.transactions.map((transaction) => transaction.isoDate).sort();
@@ -150,6 +162,7 @@ export class ImportReviewDialog {
     this.#elements.currency.value = result.account.currency ?? 'BRL';
     this.#renderAccountOptions(matchedAccount);
     this.#syncAccountFields();
+    this.#syncDuplicateMode(duplicateImport);
     this.#renderWarnings(result.warnings ?? [], duplicateImport);
 
     if (!this.#dialog.open) {
@@ -163,8 +176,9 @@ export class ImportReviewDialog {
         content.scrollTop = 0;
       }
 
-      const target =
-        this.#elements.accountSelect.value === '__new__'
+      const target = this.#duplicateImport
+        ? this.#elements.openImports
+        : this.#elements.accountSelect.value === '__new__'
           ? this.#elements.registerYes
           : this.#elements.accountSelect;
       target.focus({ preventScroll: true });
@@ -274,6 +288,28 @@ export class ImportReviewDialog {
   }
 
   /**
+   * @param {{ fileName?: string, importedAt?: string }|null} duplicateImport
+   */
+  #syncDuplicateMode(duplicateImport) {
+    const duplicate = Boolean(duplicateImport);
+
+    this.#elements.duplicate.hidden = !duplicate;
+    this.#elements.form.hidden = duplicate;
+    this.#elements.warningsSection.hidden = duplicate;
+    this.#elements.saveOptions.hidden = duplicate;
+    this.#elements.persistenceNote.hidden = duplicate;
+    this.#elements.confirm.hidden = duplicate;
+
+    if (duplicate) {
+      this.#elements.duplicateMessage.textContent = `"${
+        duplicateImport.fileName ?? 'Este arquivo'
+      }" já foi importado nesta conta em ${formatDate(duplicateImport.importedAt)}. Nenhuma transação ou saldo será duplicado.`;
+    } else {
+      this.#elements.duplicateMessage.textContent = '';
+    }
+  }
+
+  /**
    * @param {string[]} warnings
    * @param {{ fileName: string, importedAt: string }|null} duplicateImport
    */
@@ -311,6 +347,10 @@ export class ImportReviewDialog {
   }
 
   #handleConfirm = () => {
+    if (this.#duplicateImport) {
+      return;
+    }
+
     const result = this.#pending;
     const isNew = this.#elements.accountSelect.value === '__new__';
     const shouldRegister = isNew ? this.#elements.registerYes.checked : true;
@@ -359,6 +399,15 @@ export class ImportReviewDialog {
     this.#onCancel();
   };
 
+  #handleOpenImports = () => {
+    const duplicate = this.#duplicateImport;
+    this.close();
+
+    if (duplicate) {
+      this.#onOpenImports?.(duplicate);
+    }
+  };
+
   #handleNativeCancel = (event) => {
     event.preventDefault();
     this.#handleCancel();
@@ -372,6 +421,7 @@ export class ImportReviewDialog {
 
   close() {
     this.#pending = null;
+    this.#duplicateImport = null;
 
     if (this.#dialog.open) {
       this.#dialog.close();
@@ -386,6 +436,7 @@ export class ImportReviewDialog {
     this.#elements.registerYes.removeEventListener('change', this.#handleAccountChange);
     this.#elements.registerNo.removeEventListener('change', this.#handleAccountChange);
     this.#elements.remember.removeEventListener('change', this.#handleAccountChange);
+    this.#elements.openImports.removeEventListener('click', this.#handleOpenImports);
     this.#dialog.removeEventListener('cancel', this.#handleNativeCancel);
     this.#dialog.removeEventListener('click', this.#handleBackdropClick);
   }

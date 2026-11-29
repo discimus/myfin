@@ -372,8 +372,15 @@ test.describe('MyFin', () => {
     await expect(card).toContainText('Conta corrente');
     await expect(card).toContainText('2.380,00');
     await expect(card).toContainText('Saldo reconciliado');
-    await expect(page.locator('.import-row')).toHaveCount(1);
-    await expect(page.locator('.import-row')).toContainText('extrato.ofx');
+
+    await card.getByRole('button', { name: 'Ver importações' }).click();
+    await expect(page.getByRole('tab', { name: 'Importações' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.locator('.import-log')).toHaveCount(1);
+    await expect(page.locator('.import-log')).toContainText('extrato.ofx');
+    await expect(page.locator('.import-log')).toContainText('Concluída');
 
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Baixar OFX' }).click();
@@ -391,20 +398,23 @@ test.describe('MyFin', () => {
 
     await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
     await expect(page.locator('#import-review')).toBeVisible();
-    await expect(page.locator('#review-account-select')).toHaveValue('acct-001-1234-12345-6');
-    await expect(page.locator('#review-account-decision')).toBeHidden();
-    await expect(page.locator('#review-account-note')).toContainText('Conta já cadastrada');
-    await expect(page.locator('#review-remember-row')).toBeVisible();
-    await expect(page.locator('#review-confirm')).toContainText('Salvar importação');
-    await expect(page.locator('#review-history-duplicates')).toContainText('3 transações');
-    await page.locator('#review-confirm').click();
-    await expect(page.locator('#results')).toBeVisible();
+    await expect(page.locator('#review-duplicate')).toBeVisible();
+    await expect(page.locator('#review-duplicate-message')).toContainText('já foi importado');
+    await expect(page.locator('#review-confirm')).toBeHidden();
+    await expect(page.locator('#review-remember-row')).toBeHidden();
+    await page.locator('#review-open-imports').click();
+
+    await expect(page.getByRole('tab', { name: 'Importações' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.locator('.import-log')).toHaveCount(2);
+    await expect(page.locator('.import-log', { hasText: 'Duplicada' })).toHaveCount(1);
 
     await page.getByRole('tab', { name: 'Transações' }).click();
     await expect(page.locator('#transactions-count')).toHaveText('3 transações');
 
     await page.getByRole('tab', { name: 'Contas' }).click();
-    await expect(page.locator('.import-row')).toHaveCount(2);
     await expect(page.locator('.account-card').first()).toContainText('2.380,00');
   });
 
@@ -439,7 +449,6 @@ test.describe('MyFin', () => {
   test('ajusta o saldo e exclui uma importação sem apagar a conta', async ({ page }) => {
     await importDemo(page);
     await page.getByRole('tab', { name: 'Contas' }).click();
-    await expect(page.locator('.import-row')).toHaveCount(1);
 
     await page.getByRole('button', { name: 'Ajustar saldo' }).click();
     await expect(page.locator('#account-dialog')).toBeVisible();
@@ -447,11 +456,15 @@ test.describe('MyFin', () => {
     await page.locator('#account-save').click();
     await expect(page.locator('.account-card').first()).toContainText('2.500,00');
 
-    await page.locator('.import-row').getByRole('button', { name: 'Excluir' }).click();
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    await expect(page.locator('.import-log')).toHaveCount(1);
+    await page.locator('.import-log').getByRole('button', { name: 'Excluir importação' }).click();
     await expect(page.locator('#ledger-confirm-dialog')).toBeVisible();
     await page.locator('#ledger-confirm-accept').click();
 
-    await expect(page.locator('#imports-empty')).toBeVisible();
+    await expect(page.locator('.import-log')).toHaveCount(1);
+    await expect(page.locator('.import-log')).toContainText('removida do ledger');
+    await page.getByRole('tab', { name: 'Contas' }).click();
     await expect(page.locator('.account-card')).toHaveCount(1);
     await expect(page.locator('.account-card').first()).toContainText('2.500,00');
   });
@@ -492,6 +505,10 @@ test.describe('MyFin', () => {
     await expect(page.locator('#account-select')).toBeDisabled();
     await expect(page.locator('#account-select')).toContainText('temporária');
     await expect(page.locator('#snackbar-message')).toContainText('nada foi salvo');
+
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    await expect(page.locator('.import-log')).toHaveCount(1);
+    await expect(page.locator('.import-log')).toContainText('Temporária');
 
     await page.reload();
     await expect(page.locator('#results')).toBeHidden();
@@ -559,6 +576,26 @@ test.describe('MyFin', () => {
     await page.locator('#transaction-save').click();
     await expect(page.locator('#total-expenses')).toContainText('0,00');
     await expect(page.locator('#transactions-body')).toContainText('Fora do resumo');
+  });
+
+  test('registra falha de importação na aba de logs', async ({ page }) => {
+    await importDemo(page);
+    await page.locator('#ofx-file').setInputFiles({
+      name: 'invalido.ofx',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('arquivo sem estrutura OFX'),
+    });
+    await expect(page.locator('#alert')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    const failedLog = page.locator('.import-log', { hasText: 'invalido.ofx' });
+    await expect(failedLog).toContainText('Falha');
+    await expect(failedLog).toContainText('estrutura OFX');
+
+    await page.locator('#imports-log-status').selectOption('failed');
+    await expect(page.locator('.import-log')).toHaveCount(1);
+    await page.locator('#imports-log-clear').click();
+    await expect(page.locator('.import-log')).toHaveCount(2);
   });
 
   test('não cria overflow horizontal no mobile', async ({ page }) => {

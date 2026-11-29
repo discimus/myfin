@@ -1,12 +1,13 @@
 import { LedgerRepository } from '../../core/ports/ledger-repository.js';
 
 const DB_NAME = 'myfin-ledger';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORES = Object.freeze({
   accounts: 'accounts',
   snapshots: 'balanceSnapshots',
   imports: 'imports',
   importTransactions: 'importTransactions',
+  importLogs: 'importLogs',
 });
 
 /**
@@ -32,11 +33,12 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
     const db = await this.#open();
     const transaction = db.transaction(Object.values(STORES), 'readonly');
     const done = transactionDone(transaction);
-    const [accounts, imports, importTransactions, snapshots] = await Promise.all([
+    const [accounts, imports, importTransactions, snapshots, importLogs] = await Promise.all([
       readAll(transaction.objectStore(STORES.accounts)),
       readAll(transaction.objectStore(STORES.imports)),
       readAll(transaction.objectStore(STORES.importTransactions)),
       readAll(transaction.objectStore(STORES.snapshots)),
+      readAll(transaction.objectStore(STORES.importLogs)),
     ]);
     await done;
 
@@ -49,35 +51,70 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
       ),
       importTransactions,
       snapshots: snapshots.sort((first, second) => first.date.localeCompare(second.date)),
+      importLogs: importLogs.sort((first, second) =>
+        String(second.createdAt).localeCompare(String(first.createdAt)),
+      ),
     };
   }
 
-  async saveImport({ account, importRecord, transactions, snapshots = [] }) {
+  async saveImport({ account, importRecord, transactions, snapshots = [], logRecord = null }) {
     const db = await this.#open();
-    const storeNames = [
-      STORES.accounts,
-      STORES.imports,
-      STORES.importTransactions,
-      STORES.snapshots,
-    ];
-    const transaction = db.transaction(storeNames, 'readwrite');
+    const transaction = db.transaction(Object.values(STORES), 'readwrite');
     const done = transactionDone(transaction);
+    const importsStore = transaction.objectStore(STORES.imports);
+    let existingImport = null;
 
-    transaction.objectStore(STORES.accounts).put(account);
-    transaction.objectStore(STORES.imports).put(importRecord);
+    const writeImport = () => {
+      transaction.objectStore(STORES.accounts).put(account);
+      importsStore.put(importRecord);
 
-    const records = transaction.objectStore(STORES.importTransactions);
+      const records = transaction.objectStore(STORES.importTransactions);
 
-    for (const record of transactions) {
-      records.put(record);
+      for (const record of transactions) {
+        records.put(record);
+      }
+
+      const snapshotStore = transaction.objectStore(STORES.snapshots);
+
+      for (const snapshot of snapshots) {
+        snapshotStore.put(snapshot);
+      }
+
+      if (logRecord) {
+        transaction.objectStore(STORES.importLogs).put(logRecord);
+      }
+    };
+
+    if (importRecord.fileHash && importsStore.indexNames.contains('accountFileHash')) {
+      const request = importsStore
+        .index('accountFileHash')
+        .get([importRecord.accountId, importRecord.fileHash]);
+
+      request.onsuccess = () => {
+        existingImport = request.result ?? null;
+
+        if (!existingImport) {
+          writeImport();
+        }
+      };
+      request.onerror = () => transaction.abort();
+    } else {
+      writeImport();
     }
 
-    const snapshotStore = transaction.objectStore(STORES.snapshots);
+    await done;
 
-    for (const snapshot of snapshots) {
-      snapshotStore.put(snapshot);
-    }
+    return {
+      created: !existingImport,
+      import: existingImport ?? importRecord,
+    };
+  }
 
+  async saveImportLog(log) {
+    const db = await this.#open();
+    const transaction = db.transaction(STORES.importLogs, 'readwrite');
+    const done = transactionDone(transaction);
+    transaction.objectStore(STORES.importLogs).put(log);
     await done;
   }
 
@@ -166,6 +203,13 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
             const imports = db.createObjectStore(STORES.imports, { keyPath: 'id' });
             imports.createIndex('accountId', 'accountId', { unique: false });
             imports.createIndex('fileHash', 'fileHash', { unique: false });
+            imports.createIndex('accountFileHash', ['accountId', 'fileHash'], { unique: false });
+          } else {
+            const imports = request.transaction.objectStore(STORES.imports);
+
+            if (!imports.indexNames.contains('accountFileHash')) {
+              imports.createIndex('accountFileHash', ['accountId', 'fileHash'], { unique: false });
+            }
           }
 
           if (!db.objectStoreNames.contains(STORES.importTransactions)) {
@@ -173,6 +217,14 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
             records.createIndex('accountId', 'accountId', { unique: false });
             records.createIndex('importId', 'importId', { unique: false });
             records.createIndex('fitid', 'fitid', { unique: false });
+          }
+
+          if (!db.objectStoreNames.contains(STORES.importLogs)) {
+            const logs = db.createObjectStore(STORES.importLogs, { keyPath: 'id' });
+            logs.createIndex('createdAt', 'createdAt', { unique: false });
+            logs.createIndex('status', 'status', { unique: false });
+            logs.createIndex('accountId', 'accountId', { unique: false });
+            logs.createIndex('importId', 'importId', { unique: false });
           }
         };
 

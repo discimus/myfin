@@ -6,6 +6,7 @@ describe('LedgerRepository', () => {
 
     await expect(repository.load()).rejects.toThrow('load');
     await expect(repository.saveImport({})).rejects.toThrow('saveImport');
+    await expect(repository.saveImportLog({})).rejects.toThrow('saveImportLog');
     await expect(repository.saveAccount({})).rejects.toThrow('saveAccount');
     await expect(repository.saveSnapshot({})).rejects.toThrow('saveSnapshot');
     await expect(repository.deleteSnapshot('x')).rejects.toThrow('deleteSnapshot');

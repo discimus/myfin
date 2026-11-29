@@ -9,7 +9,8 @@ export class LedgerRepository {
    *   accounts: Array<Object>,
    *   imports: Array<Object>,
    *   importTransactions: Array<Object>,
-   *   snapshots: Array<Object>
+   *   snapshots: Array<Object>,
+   *   importLogs: Array<Object>
    * }>}
    */
   async load() {
@@ -21,12 +22,21 @@ export class LedgerRepository {
    *   account: Object,
    *   importRecord: Object,
    *   transactions: Array<Object>,
-   *   snapshots?: Array<Object>
+   *   snapshots?: Array<Object>,
+   *   logRecord?: Object|null
    * }} _input
-   * @returns {Promise<void>}
+   * @returns {Promise<{ created: boolean, import: Object }>}
    */
   async saveImport(_input) {
     throw new Error('LedgerRepository.saveImport não implementado.');
+  }
+
+  /**
+   * @param {Object} _log
+   * @returns {Promise<void>}
+   */
+  async saveImportLog(_log) {
+    throw new Error('LedgerRepository.saveImportLog não implementado.');
   }
 
   async saveAccount(_account) {

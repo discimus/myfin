@@ -324,6 +324,22 @@
             Contas
           </button>
           <button
+            id="tab-imports"
+            class="md-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-imports"
+            tabindex="-1"
+            data-tab="imports"
+          >
+            <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12z"
+              />
+            </svg>
+            Importações
+          </button>
+          <button
             id="tab-budget"
             class="md-tab"
             role="tab"
@@ -821,7 +837,8 @@
             <div>
               <h2 id="accounts-title">Contas</h2>
               <p class="section-heading__hint">
-                Saldos, histórico de importações e conciliação com o extrato do banco.
+                Saldos e conciliação com o extrato do banco. O histórico completo fica na aba
+                Importações.
               </p>
             </div>
             <div class="section-actions">
@@ -839,22 +856,68 @@
           <p id="accounts-empty" class="panel-empty" hidden>
             Nenhuma conta salva. Importe um extrato ou crie uma conta para começar.
           </p>
+        </section>
 
-          <section class="import-history" aria-labelledby="import-history-title">
-            <div class="section-heading">
-              <div>
-                <h3 id="import-history-title">Histórico de importações</h3>
-                <p class="section-heading__hint">
-                  Cada arquivo permanece no histórico. Excluir uma importação remove apenas as
-                  transações exclusivas dela.
-                </p>
-              </div>
+        <section
+          id="panel-imports"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-imports"
+          tabindex="0"
+          hidden
+        >
+          <div class="section-heading">
+            <div>
+              <h2 id="imports-title">Importações</h2>
+              <p class="section-heading__hint">
+                Registros de importações concluídas, temporárias, canceladas, com falha ou
+                bloqueadas por duplicidade.
+              </p>
             </div>
-            <div id="imports-list" class="imports-list"></div>
-            <p id="imports-empty" class="panel-empty" hidden>
-              Nenhuma importação salva no histórico.
-            </p>
-          </section>
+          </div>
+
+          <div id="imports-log-summary" class="imports-log-summary" role="status"></div>
+
+          <div class="filter-bar" role="search">
+            <label class="md-search">
+              <svg class="md-icon md-search__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+                />
+              </svg>
+              <span class="visually-hidden">Buscar importações</span>
+              <input
+                id="imports-log-search"
+                type="search"
+                placeholder="Buscar arquivo, conta ou hash"
+                autocomplete="off"
+              />
+            </label>
+
+            <label class="md-field md-field--compact" for="imports-log-status">
+              <span class="md-field__label">Status</span>
+              <select id="imports-log-status" class="md-select">
+                <option value="all">Todos</option>
+                <option value="success">Concluídas</option>
+                <option value="temporary">Temporárias</option>
+                <option value="cancelled">Canceladas</option>
+                <option value="failed">Falhas</option>
+                <option value="duplicate">Duplicadas</option>
+              </select>
+            </label>
+
+            <label class="md-field md-field--compact" for="imports-log-account">
+              <span class="md-field__label">Conta</span>
+              <select id="imports-log-account" class="md-select"></select>
+            </label>
+
+            <button id="imports-log-clear" class="md-button md-button--text" type="button" hidden>
+              Limpar filtros
+            </button>
+          </div>
+
+          <div id="imports-log-list" class="imports-log-list"></div>
+          <p id="imports-log-empty" class="panel-empty" hidden>Nenhuma importação registrada.</p>
         </section>
 
         <section
@@ -921,6 +984,16 @@
           </button>
         </div>
 
+        <div id="review-duplicate" class="review-duplicate" role="alert" hidden>
+          <div>
+            <strong>Este arquivo já foi importado nesta conta</strong>
+            <p id="review-duplicate-message" class="supporting-text"></p>
+          </div>
+          <button id="review-open-imports" class="md-button md-button--filled" type="button">
+            Ver importações
+          </button>
+        </div>
+
         <dl class="review-grid">
           <div>
             <dt>Conta no extrato</dt>
@@ -948,7 +1021,7 @@
           </div>
         </dl>
 
-        <div class="review-form">
+        <div id="review-form" class="review-form">
           <label class="md-field" for="review-account-select">
             <span class="md-field__label">Conta de destino</span>
             <select id="review-account-select" class="md-select"></select>
@@ -1051,7 +1124,7 @@
           </div>
         </div>
 
-        <div class="review-warnings">
+        <div id="review-warnings-section" class="review-warnings">
           <h3>Avisos</h3>
           <ul id="review-warnings"></ul>
         </div>
