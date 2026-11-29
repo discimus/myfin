@@ -38,7 +38,10 @@ export class DashboardPresenter {
    *     distributionButtons: HTMLElement[],
    *     sankeyCanvas: HTMLCanvasElement,
    *     sankeyDescription: HTMLElement,
-   *     sankeyEmpty: HTMLElement
+   *     sankeyEmpty: HTMLElement,
+   *     monthlyCanvas: HTMLCanvasElement,
+   *     monthlyDescription: HTMLElement,
+   *     monthlyEmpty: HTMLElement
    *   },
    *   chartBuilder: import('../../infrastructure/charting/chart-builder.js').ChartBuilder,
    *   snackbar: import('../components/snackbar.js').Snackbar,
@@ -70,6 +73,13 @@ export class DashboardPresenter {
         descriptionElement: elements.sankeyDescription,
         emptyElement: elements.sankeyEmpty,
         kind: 'sankey',
+      }),
+      monthly: new Chart({
+        builder: chartBuilder,
+        canvas: elements.monthlyCanvas,
+        descriptionElement: elements.monthlyDescription,
+        emptyElement: elements.monthlyEmpty,
+        kind: 'monthly',
       }),
     };
 
@@ -233,11 +243,13 @@ export class DashboardPresenter {
     this.#charts.flow.setCurrency(dashboard.currency);
     this.#charts.distribution.setCurrency(dashboard.currency);
     this.#charts.sankey.setCurrency(dashboard.currency);
+    this.#charts.monthly.setCurrency(dashboard.currency);
 
     const outcomes = await Promise.allSettled([
       this.#renderFlowChart(dashboard),
       this.#renderDistributionChart(dashboard),
       this.#renderSankeyChart(dashboard),
+      this.#renderMonthlyChart(dashboard),
     ]);
 
     if (outcomes.some((outcome) => outcome.status === 'rejected')) {
@@ -289,6 +301,14 @@ export class DashboardPresenter {
     this.#charts.sankey.setEmptyMessage('Nenhuma entrada ou despesa encontrada no período.');
 
     return this.#charts.sankey.render(sankey);
+  }
+
+  #renderMonthlyChart(dashboard) {
+    const monthly = dashboard.reports.charts.monthlyFlow;
+
+    this.#charts.monthly.setEmptyMessage('Sem histórico mensal suficiente.');
+
+    return this.#charts.monthly.render(monthly);
   }
 
   #handleDistributionClick = async (event) => {

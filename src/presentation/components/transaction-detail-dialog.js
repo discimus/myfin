@@ -22,6 +22,7 @@ export class TransactionDetailDialog {
    *     date: HTMLElement,
    *     type: HTMLElement,
    *     category: HTMLSelectElement,
+   *     classificationHint: HTMLElement,
    *     excluded: HTMLInputElement,
    *     applySimilar: HTMLInputElement,
    *     save: HTMLButtonElement,
@@ -68,6 +69,7 @@ export class TransactionDetailDialog {
     this.#elements.type.textContent = transaction.type;
     this.#renderCategoryOptions(transaction);
     this.#elements.category.value = transaction.categoryId ?? '';
+    this.#elements.classificationHint.textContent = classificationHint(transaction);
     this.#elements.excluded.checked = transaction.excluded;
     this.#elements.applySimilar.checked = false;
 
@@ -148,5 +150,38 @@ export class TransactionDetailDialog {
     this.#elements.cancel.removeEventListener('click', this.close);
     this.#elements.category.removeEventListener('change', this.#handleCategoryChange);
     this.#dialog.removeEventListener('cancel', this.#handleCancel);
+  }
+}
+
+/**
+ * @param {import('../../core/domain/transaction.js').Transaction} transaction
+ * @returns {string}
+ */
+function classificationHint(transaction) {
+  switch (transaction.categorySource) {
+    case 'user':
+      return 'Categoria definida por você.';
+    case 'rule':
+      return transaction.categoryEvidence
+        ? `Categoria aplicada pela palavra-chave "${transaction.categoryEvidence}".`
+        : 'Categoria aplicada por uma regra de categorização.';
+    case 'memory': {
+      const confidence = Number.isFinite(transaction.categoryConfidence)
+        ? ` Confiança: ${Math.round(transaction.categoryConfidence * 100)}%.`
+        : '';
+      const evidence = transaction.categoryEvidence
+        ? ` Comerciante semelhante: ${transaction.categoryEvidence}.`
+        : '';
+
+      return `Sugerida a partir de transações anteriores.${evidence}${confidence}`;
+    }
+    case 'fallback':
+      return 'Categoria inferida pelo sinal da transação. Revise se necessário.';
+    case 'refund':
+      return 'Estorno identificado automaticamente.';
+    case 'transfer':
+      return 'Transferência identificada automaticamente.';
+    default:
+      return 'Nenhuma categoria foi inferida automaticamente.';
   }
 }

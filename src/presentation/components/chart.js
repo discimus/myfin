@@ -18,7 +18,7 @@ export class Chart {
    *   canvas: HTMLCanvasElement,
    *   descriptionElement: HTMLElement|null,
    *   emptyElement: HTMLElement|null,
-   *   kind: 'flow'|'doughnut'|'sankey',
+   *   kind: 'flow'|'doughnut'|'sankey'|'monthly',
    *   currency?: string
    * }} options
    */
@@ -66,7 +66,10 @@ export class Chart {
    *   counts?: number[],
    *   label?: string,
    *   nodes?: Array<{ key: string, label: string, column: 0|1|2, kind: string }>,
-   *   flows?: Array<{ from: string, to: string, flow: number }>
+   *   flows?: Array<{ from: string, to: string, flow: number }>,
+   *   incomes?: number[],
+   *   expenses?: number[],
+   *   balances?: number[]
    * }} series
    */
   async render(series) {
@@ -101,6 +104,18 @@ export class Chart {
       return;
     }
 
+    if (this.#kind === 'monthly') {
+      await this.#builder.renderMonthlyFlow(this.#canvas, {
+        labels: series.labels ?? [],
+        incomes: series.incomes ?? [],
+        expenses: series.expenses ?? [],
+        balances: series.balances ?? [],
+        currency: this.#currency,
+      });
+
+      return;
+    }
+
     if (this.#kind === 'doughnut') {
       await this.#builder.renderDoughnut(this.#canvas, {
         labels: series.labels,
@@ -124,13 +139,24 @@ export class Chart {
    * @param {{
    *   datasets?: Array<{ values: number[] }>,
    *   values?: number[],
-   *   flows?: Array<{ flow: number }>
+   *   flows?: Array<{ flow: number }>,
+   *   incomes?: number[],
+   *   expenses?: number[],
+   *   balances?: number[]
    * }} series
    * @returns {boolean}
    */
   #hasData(series) {
     if (this.#kind === 'sankey') {
       return Boolean(series.flows?.some((flow) => flow.flow > 0));
+    }
+
+    if (this.#kind === 'monthly') {
+      return Boolean(
+        series.incomes?.some((value) => value !== 0) ||
+        series.expenses?.some((value) => value !== 0) ||
+        series.balances?.some((value) => value !== 0),
+      );
     }
 
     if (this.#kind === 'doughnut') {
@@ -147,13 +173,18 @@ export class Chart {
    *   values?: number[],
    *   label?: string,
    *   nodes?: Array<{ key: string, label: string, kind: string }>,
-   *   flows?: Array<{ from: string, to: string, flow: number }>
+   *   flows?: Array<{ from: string, to: string, flow: number }>,
+   *   incomes?: number[],
+   *   expenses?: number[],
+   *   balances?: number[]
    * }} series
    */
   #setAccessibleDescription(series) {
     let description;
 
-    if (this.#kind === 'sankey') {
+    if (this.#kind === 'monthly') {
+      description = this.#monthlyDescription(series);
+    } else if (this.#kind === 'sankey') {
       description = this.#sankeyDescription(series);
     } else if (this.#kind === 'doughnut') {
       const total = (series.values ?? []).reduce((accumulator, value) => accumulator + value, 0);
@@ -189,6 +220,38 @@ export class Chart {
     if (this.#descriptionElement) {
       this.#descriptionElement.textContent = description;
     }
+  }
+
+  /**
+   * Resume a evolução mensal para leitores de tela.
+   *
+   * @param {{
+   *   labels?: string[],
+   *   incomes?: number[],
+   *   expenses?: number[],
+   *   balances?: number[]
+   * }} series
+   * @returns {string}
+   */
+  #monthlyDescription(series) {
+    const labels = series.labels ?? [];
+
+    if (labels.length === 0) {
+      return 'Sem dados para exibir.';
+    }
+
+    const sum = (values) => values.reduce((accumulator, value) => accumulator + value, 0);
+    const income = sum(series.incomes ?? []);
+    const expenses = sum(series.expenses ?? []);
+    const balance = sum(series.balances ?? []);
+
+    return `Evolução de ${labels.length} meses. Receitas de ${formatCurrency(
+      income,
+      this.#currency,
+    )}, despesas de ${formatCurrency(expenses, this.#currency)} e saldo de ${formatCurrency(
+      balance,
+      this.#currency,
+    )}.`;
   }
 
   /**

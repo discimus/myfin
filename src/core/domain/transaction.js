@@ -2,6 +2,15 @@ import { ValidationError } from '../errors.js';
 import { toDate, toIsoDate } from '../utils/date.js';
 import { parseDecimal } from '../utils/number.js';
 
+const CLASSIFICATION_SOURCES = new Set([
+  'user',
+  'rule',
+  'memory',
+  'fallback',
+  'refund',
+  'transfer',
+]);
+
 /** @typedef {'income'|'expense'|'neutral'} TransactionDirection */
 
 /**
@@ -20,7 +29,10 @@ export class Transaction {
    *   merchant?: string|null,
    *   isTransfer?: boolean,
    *   isRefund?: boolean,
-   *   excluded?: boolean
+   *   excluded?: boolean,
+   *   categorySource?: string|null,
+   *   categoryConfidence?: number|null,
+   *   categoryEvidence?: string|null
    * }} input
    */
   constructor({
@@ -34,6 +46,9 @@ export class Transaction {
     isTransfer = false,
     isRefund = false,
     excluded = false,
+    categorySource = null,
+    categoryConfidence = null,
+    categoryEvidence = null,
   } = {}) {
     const parsedAmount = parseDecimal(amount);
 
@@ -68,6 +83,14 @@ export class Transaction {
     this.isTransfer = Boolean(isTransfer) || this.categoryId === 'transfer';
     this.isRefund = Boolean(isRefund);
     this.excluded = Boolean(excluded) || this.isTransfer;
+    this.categorySource = CLASSIFICATION_SOURCES.has(categorySource) ? categorySource : null;
+    this.categoryConfidence = Number.isFinite(categoryConfidence)
+      ? Math.min(1, Math.max(0, Number(categoryConfidence)))
+      : null;
+    this.categoryEvidence =
+      categoryEvidence === null || categoryEvidence === undefined || categoryEvidence === ''
+        ? null
+        : String(categoryEvidence);
 
     Object.freeze(this);
   }
@@ -130,13 +153,19 @@ export class Transaction {
    *   merchant?: string|null,
    *   isTransfer?: boolean,
    *   isRefund?: boolean,
-   *   excluded?: boolean
+   *   excluded?: boolean,
+   *   categorySource?: string|null,
+   *   categoryConfidence?: number|null,
+   *   categoryEvidence?: string|null
    * }} classification
    * @returns {Transaction}
    */
   withClassification(classification) {
     return new Transaction({
       ...this.toJSON(),
+      categorySource: this.categorySource,
+      categoryConfidence: this.categoryConfidence,
+      categoryEvidence: this.categoryEvidence,
       ...classification,
     });
   }

@@ -51,6 +51,31 @@ describe('category helpers', () => {
     expect(result.categoryId).toBe('leisure');
   });
 
+  it('não cruza categorias de receita e despesa', () => {
+    expect(
+      inferCategory({ description: 'Supermercado Extra', amount: 100, type: 'CREDIT' }).categoryId,
+    ).toBe('other-income');
+    expect(
+      inferCategory({ description: 'Salário ACME', amount: -100, type: 'DEBIT' }).categoryId,
+    ).toBeNull();
+  });
+
+  it('ignora regra personalizada incompatível com o sinal', () => {
+    const result = inferCategory({ description: 'Bônus', amount: -10, type: 'DEBIT' }, [
+      { keyword: 'bonus', categoryId: 'other-income' },
+    ]);
+
+    expect(result.categoryId).toBeNull();
+  });
+
+  it('informa a origem e a confiança da inferência', () => {
+    const rule = inferCategory({ description: 'Salário ACME', amount: 6200, type: 'CREDIT' });
+    const fallback = inferCategory({ description: 'Crédito desconhecido', amount: 20 });
+
+    expect(rule).toMatchObject({ source: 'default-rule', confidence: 0.8 });
+    expect(fallback).toMatchObject({ source: 'fallback', confidence: 0.5 });
+  });
+
   it('retorna rótulo seguro para categoria desconhecida', () => {
     expect(getCategoryLabel(null)).toBe('Sem categoria');
     expect(getCategoryLabel('inexistente')).toBe('Sem categoria');

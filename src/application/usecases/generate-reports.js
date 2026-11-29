@@ -1,6 +1,9 @@
 import { ValidationError } from '../../core/errors.js';
 import { FinancialSummary } from '../../core/domain/financial-summary.js';
 import { getCategoryLabel } from '../../core/domain/category.js';
+import { addMonths } from '../../core/utils/period.js';
+
+const TREND_MONTHS = 6;
 
 /**
  * @typedef {Object} ChartSeries
@@ -42,11 +45,19 @@ export class GenerateReports {
   /**
    * @param {{
    *   transactions: import('../../core/domain/transaction.js').Transaction[],
+   *   allTransactions?: import('../../core/domain/transaction.js').Transaction[],
    *   account?: import('../../core/domain/bank-account.js').BankAccount,
-   *   summary?: FinancialSummary
+   *   summary?: FinancialSummary,
+   *   period?: { from: string, to: string }|null
    * }} input
    */
-  execute({ transactions, account = null, summary = null } = {}) {
+  execute({
+    transactions,
+    allTransactions = transactions,
+    account = null,
+    summary = null,
+    period = null,
+  } = {}) {
     if (!Array.isArray(transactions)) {
       throw new ValidationError('A lista de transações é inválida.');
     }
@@ -67,7 +78,64 @@ export class GenerateReports {
         incomeByCategory: this.#categorySeries(incomes),
         expensesByCategory: this.#categorySeries(expenses, { absolute: true }),
         sankey: this.#sankey(incomes, expenses, resolvedSummary),
+        monthlyFlow: this.#monthlyFlow(allTransactions, period),
       },
+    };
+  }
+
+  /**
+   * Evolução dos últimos meses, incluindo meses sem movimento. Estornos
+   * entram no saldo, mas não nas barras de despesa bruta.
+   *
+   * @param {import('../../core/domain/transaction.js').Transaction[]} transactions
+   * @param {{ from: string, to: string }|null} period
+   * @returns {{ labels: string[], incomes: number[], expenses: number[], balances: number[] }}
+   */
+  #monthlyFlow(transactions, period) {
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+      return { labels: [], incomes: [], expenses: [], balances: [] };
+    }
+
+    const latestDate =
+      period?.to ??
+      [...transactions]
+        .map((transaction) => transaction.isoDate)
+        .sort((first, second) => first.localeCompare(second))
+        .at(-1);
+    const endMonth = latestDate.slice(0, 7);
+    const months = [];
+
+    for (let offset = TREND_MONTHS - 1; offset >= 0; offset -= 1) {
+      months.push(addMonths(`${endMonth}-01`, -offset).slice(0, 7));
+    }
+
+    const groups = new Map(months.map((month) => [month, { income: 0, expenses: 0, refunds: 0 }]));
+
+    for (const transaction of transactions) {
+      const group = groups.get(transaction.isoDate.slice(0, 7));
+
+      if (!group) {
+        continue;
+      }
+
+      if (transaction.countsAsIncome) {
+        group.income += transaction.amount;
+      } else if (transaction.countsAsExpense) {
+        group.expenses += Math.abs(transaction.amount);
+      } else if (transaction.countsAsRefund) {
+        group.refunds += transaction.amount;
+      }
+    }
+
+    return {
+      labels: months,
+      incomes: months.map((month) => roundCurrency(groups.get(month).income)),
+      expenses: months.map((month) => roundCurrency(groups.get(month).expenses)),
+      balances: months.map((month) =>
+        roundCurrency(
+          groups.get(month).income - groups.get(month).expenses + groups.get(month).refunds,
+        ),
+      ),
     };
   }
 

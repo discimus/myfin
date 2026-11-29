@@ -65,6 +65,8 @@ export class BuildDashboard {
       : null;
     const reports = this.generateReports.execute({
       transactions: currentTransactions,
+      allTransactions: transactions,
+      period,
       summary,
     });
     const recurring = this.detectRecurring.execute({ transactions });

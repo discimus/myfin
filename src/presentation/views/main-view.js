@@ -271,6 +271,9 @@ export class MainView {
       sankeyCanvas: this.#get('#sankey-chart'),
       sankeyDescription: this.#get('#sankey-description'),
       sankeyEmpty: this.#get('#sankey-empty'),
+      monthlyCanvas: this.#get('#monthly-chart'),
+      monthlyDescription: this.#get('#monthly-description'),
+      monthlyEmpty: this.#get('#monthly-empty'),
       overviewInsightsList: this.#get('#overview-insights'),
       overviewInsightsEmpty: this.#get('#overview-insights-empty'),
       overviewSeeInsights: this.#get('#overview-see-insights'),
@@ -316,6 +319,7 @@ export class MainView {
         date: this.#get('#detail-date'),
         type: this.#get('#detail-type'),
         category: this.#get('#transaction-category'),
+        classificationHint: this.#get('#transaction-classification'),
         excluded: this.#get('#transaction-excluded'),
         applySimilar: this.#get('#transaction-apply-similar'),
         save: this.#get('#transaction-save'),
@@ -459,6 +463,7 @@ export class MainView {
       transactions: this.#rawTransactions,
       overrides: this.#preferencesRepository.getOverrides(),
       rules: this.#preferencesRepository.getRules(),
+      merchantMemory: this.#preferencesRepository.getMerchantMemory(),
     });
   }
 
@@ -548,12 +553,20 @@ export class MainView {
     applyToSimilar,
   }) => {
     const previousOverride = this.#preferencesRepository.getOverrides()[transaction.key] ?? null;
+    const previousMemory = this.#preferencesRepository.getMerchantMemory();
     this.#preferencesRepository.saveOverride(transaction.key, {
       categoryId,
       excluded,
       isTransfer,
       isRefund,
     });
+
+    if (categoryId) {
+      this.#preferencesRepository.recordMerchantCategory(
+        transaction.merchant || transaction.description,
+        categoryId,
+      );
+    }
 
     const keyword = normalizeText(transaction.merchant || transaction.description);
     const appliedRule = Boolean(applyToSimilar && categoryId && keyword);
@@ -572,21 +585,27 @@ export class MainView {
       return;
     }
 
-    this.#snackbar.show('Categoria atualizada.', {
-      actionLabel: 'Desfazer',
-      onAction: () => {
-        if (previousOverride) {
-          this.#preferencesRepository.saveOverride(transaction.key, previousOverride);
-        } else {
-          this.#preferencesRepository.deleteOverride(transaction.key);
-        }
+    this.#snackbar.show(
+      categoryId
+        ? 'Categoria atualizada e aprendida para este comerciante.'
+        : 'Categoria atualizada.',
+      {
+        actionLabel: 'Desfazer',
+        onAction: () => {
+          if (previousOverride) {
+            this.#preferencesRepository.saveOverride(transaction.key, previousOverride);
+          } else {
+            this.#preferencesRepository.deleteOverride(transaction.key);
+          }
 
-        this.#reclassify();
-        this.#rebuild(this.#periodSelector.getPeriod(), { resetFilters: false });
-        this.#snackbar.show('Alteração desfeita.');
+          this.#preferencesRepository.setMerchantMemory(previousMemory);
+          this.#reclassify();
+          this.#rebuild(this.#periodSelector.getPeriod(), { resetFilters: false });
+          this.#snackbar.show('Alteração desfeita.');
+        },
+        duration: 6000,
       },
-      duration: 6000,
-    });
+    );
   };
 
   #handleBudgetChange = (categoryId, value) => {

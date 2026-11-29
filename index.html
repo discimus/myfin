@@ -400,7 +400,7 @@
             <div class="section-heading">
               <h2 id="charts-title">Gráficos</h2>
               <p class="section-heading__hint">
-                Valores em reais, por dia, por categoria ou em fluxo.
+                Valores em reais, por dia, por categoria, por mês ou em fluxo.
               </p>
             </div>
 
@@ -483,6 +483,31 @@
                   </p>
                 </div>
                 <p id="distribution-description" class="visually-hidden"></p>
+              </article>
+
+              <article class="md-card md-card--elevated chart-card chart-card--wide">
+                <div class="chart-card__header">
+                  <div>
+                    <h3 id="monthly-title" class="chart-card__title">Evolução mensal</h3>
+                    <p class="chart-card__subtitle">
+                      Receitas, despesas e saldo nos últimos 6 meses.
+                    </p>
+                  </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                  <canvas
+                    id="monthly-chart"
+                    role="img"
+                    aria-labelledby="monthly-title"
+                    aria-describedby="monthly-description"
+                  >
+                    Gráfico de barras e linha com receitas, despesas e saldo por mês.
+                  </canvas>
+                  <p id="monthly-empty" class="chart-empty" hidden>
+                    Sem histórico mensal suficiente.
+                  </p>
+                </div>
+                <p id="monthly-description" class="visually-hidden"></p>
               </article>
 
               <article class="md-card md-card--elevated chart-card chart-card--wide">
@@ -791,6 +816,7 @@
           <span class="md-field__label">Categoria</span>
           <select id="transaction-category" class="md-select" autofocus></select>
         </label>
+        <p id="transaction-classification" class="supporting-text transaction-classification"></p>
 
         <label class="md-checkbox">
           <input id="transaction-excluded" type="checkbox" />
@@ -799,7 +825,7 @@
 
         <label class="md-checkbox">
           <input id="transaction-apply-similar" type="checkbox" />
-          <span>Aplicar categoria a transações semelhantes</span>
+          <span>Criar regra por palavra-chave para transações semelhantes</span>
         </label>
 
         <div class="md-dialog__actions">

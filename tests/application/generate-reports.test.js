@@ -105,6 +105,70 @@ describe('GenerateReports', () => {
       incomeCounts: [],
       expenseCounts: [],
     });
+    expect(report.charts.monthlyFlow).toEqual({
+      labels: [],
+      incomes: [],
+      expenses: [],
+      balances: [],
+    });
+  });
+
+  describe('monthlyFlow', () => {
+    it('agrega os últimos 6 meses até o período, incluindo meses vazios', () => {
+      const report = new GenerateReports().execute({
+        transactions: [],
+        allTransactions: [
+          transaction(1000, 'Salário', '2023-12-05', 'CREDIT', 'salary'),
+          transaction(-200, 'Mercado', '2023-12-10', 'DEBIT', 'groceries'),
+          transaction(500, 'Salário', '2024-01-05', 'CREDIT', 'salary'),
+          transaction(-100, 'Mercado', '2024-01-10', 'DEBIT', 'groceries'),
+        ],
+        period: { from: '2024-01-01', to: '2024-01-31' },
+      });
+
+      expect(report.charts.monthlyFlow).toEqual({
+        labels: ['2023-08', '2023-09', '2023-10', '2023-11', '2023-12', '2024-01'],
+        incomes: [0, 0, 0, 0, 1000, 500],
+        expenses: [0, 0, 0, 0, 200, 100],
+        balances: [0, 0, 0, 0, 800, 400],
+      });
+    });
+
+    it('inclui estornos no saldo, mas não nas despesas', () => {
+      const report = new GenerateReports().execute({
+        transactions: [],
+        allTransactions: [
+          transaction(1000, 'Salário', '2024-01-05', 'CREDIT', 'salary'),
+          transaction(-100, 'Mercado', '2024-01-10', 'DEBIT', 'groceries'),
+          new Transaction({
+            amount: 30,
+            description: 'Estorno',
+            postedAt: '2024-01-12',
+            type: 'CREDIT',
+            categoryId: 'refund',
+            isRefund: true,
+          }),
+        ],
+        period: { from: '2024-01-01', to: '2024-01-31' },
+      });
+      const monthly = report.charts.monthlyFlow;
+
+      expect(monthly.expenses.at(-1)).toBe(100);
+      expect(monthly.balances.at(-1)).toBe(930);
+    });
+
+    it('mantém saldo negativo quando as despesas superam as receitas', () => {
+      const report = new GenerateReports().execute({
+        transactions: [],
+        allTransactions: [
+          transaction(100, 'Freela', '2024-01-05', 'CREDIT', 'freelance'),
+          transaction(-300, 'Mercado', '2024-01-10', 'DEBIT', 'groceries'),
+        ],
+        period: { from: '2024-01-01', to: '2024-01-31' },
+      });
+
+      expect(report.charts.monthlyFlow.balances.at(-1)).toBe(-200);
+    });
   });
 
   describe('sankey', () => {

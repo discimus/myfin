@@ -1,10 +1,15 @@
 import { PreferencesRepository } from '../../core/ports/preferences-repository.js';
 import { CATEGORY_BY_ID, normalizeText } from '../../core/domain/category.js';
+import {
+  recordMerchantCategory,
+  sanitizeMerchantMemory,
+} from '../../core/domain/merchant-memory.js';
 
 const KEYS = Object.freeze({
   overrides: 'myfin:overrides',
   rules: 'myfin:rules',
   budgets: 'myfin:budgets',
+  merchantMemory: 'myfin:merchant-memory',
 });
 
 /**
@@ -140,6 +145,36 @@ export class LocalPreferencesRepository extends PreferencesRepository {
     this.#write(KEYS.budgets, budgets);
 
     return budgets;
+  }
+
+  /**
+   * @returns {import('../../core/domain/merchant-memory.js').MerchantMemory}
+   */
+  getMerchantMemory() {
+    return sanitizeMerchantMemory(this.#read(KEYS.merchantMemory, {}));
+  }
+
+  /**
+   * @param {string} merchant
+   * @param {string} categoryId
+   * @returns {import('../../core/domain/merchant-memory.js').MerchantMemory}
+   */
+  recordMerchantCategory(merchant, categoryId) {
+    const memory = recordMerchantCategory(this.getMerchantMemory(), merchant, categoryId);
+    this.#write(KEYS.merchantMemory, memory);
+
+    return memory;
+  }
+
+  /**
+   * @param {import('../../core/domain/merchant-memory.js').MerchantMemory} memory
+   * @returns {import('../../core/domain/merchant-memory.js').MerchantMemory}
+   */
+  setMerchantMemory(memory) {
+    const sanitized = sanitizeMerchantMemory(memory);
+    this.#write(KEYS.merchantMemory, sanitized);
+
+    return sanitized;
   }
 
   clear() {

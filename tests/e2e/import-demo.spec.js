@@ -15,6 +15,8 @@ test.describe('MyFin', () => {
     await expect(page.locator('#flow-chart')).toBeVisible();
     await expect(page.locator('#sankey-chart')).toBeVisible();
     await expect(page.locator('#sankey-description')).toContainText('Entradas de');
+    await expect(page.locator('#monthly-chart')).toBeVisible();
+    await expect(page.locator('#monthly-description')).toContainText('Evolução de');
 
     const incomeButton = page.locator('[data-distribution="income"]');
     await incomeButton.click();
@@ -44,6 +46,33 @@ test.describe('MyFin', () => {
 
     await page.waitForTimeout(6000);
     await expect(page.locator('#snackbar-message')).toBeVisible();
+  });
+
+  test('aprende a categoria do comerciante e aplica a transações semelhantes', async ({ page }) => {
+    await importDemo(page);
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await page.locator('#filter-type').selectOption('expense');
+    await page.locator('#transaction-search').fill('Supermercado');
+
+    const rows = page.locator('#transactions-body tr[data-key]');
+    await expect(rows.first()).toBeVisible();
+    await expect(rows.first()).toContainText('Supermercado');
+    expect(await rows.count()).toBeGreaterThan(1);
+
+    await rows.first().click();
+    await page.locator('#transaction-category').selectOption('leisure');
+    await page.locator('#transaction-save').click();
+
+    await expect(page.locator('#snackbar-message')).toContainText('Categoria atualizada');
+    await expect(page.locator('#transactions-body .type-badge').first()).toHaveText('Lazer');
+
+    const learned = await page
+      .locator('#transactions-body .type-badge')
+      .filter({ hasText: 'Lazer' })
+      .count();
+
+    expect(learned).toBeGreaterThanOrEqual(2);
   });
 
   test('filtra a tabela pela busca com debounce', async ({ page }) => {

@@ -1,6 +1,6 @@
 import { ValidationError } from '../../core/errors.js';
-import { getCategoryLabel } from '../../core/domain/category.js';
-import { formatDate } from '../../core/utils/date.js';
+import { getCategoryLabel, normalizeText } from '../../core/domain/category.js';
+import { formatDate, toIsoDate } from '../../core/utils/date.js';
 import { formatCurrency, formatInteger, formatPercent } from '../../core/utils/number.js';
 import { daysInRange } from '../../core/utils/period.js';
 
@@ -14,8 +14,9 @@ export class GenerateInsights {
    *   transactions: import('../../core/domain/transaction.js').Transaction[],
    *   summary: import('../../core/domain/financial-summary.js').FinancialSummary,
    *   previousSummary?: import('../../core/domain/financial-summary.js').FinancialSummary|null,
-   *   recurring?: Array<{ monthlyEstimate: number }>,
-   *   period: { from: string, to: string }
+   *   recurring?: Array<{ monthlyEstimate: number, annualEstimate?: number }>,
+   *   period: { from: string, to: string },
+   *   today?: Date
    * }} input
    * @returns {Array<{
    *   id: string,
@@ -25,7 +26,14 @@ export class GenerateInsights {
    *   action: { type: 'filter', categoryId: string|null }|null
    * }>}
    */
-  execute({ transactions, summary, previousSummary = null, recurring = [], period } = {}) {
+  execute({
+    transactions,
+    summary,
+    previousSummary = null,
+    recurring = [],
+    period,
+    today = new Date(),
+  } = {}) {
     if (!Array.isArray(transactions) || !summary) {
       throw new ValidationError('Dados insuficientes para gerar insights.');
     }
@@ -40,6 +48,7 @@ export class GenerateInsights {
       if (Math.abs(change) >= 0.01) {
         insights.push({
           id: 'expense-change',
+          priority: 90,
           tone: change > 0 ? 'negative' : 'positive',
           title: change > 0 ? 'Despesas em alta' : 'Despesas em queda',
           message: `As despesas ${change > 0 ? 'aumentaram' : 'caíram'} ${formatPercent(
@@ -74,6 +83,7 @@ export class GenerateInsights {
 
       insights.push({
         id: 'top-category',
+        priority: 60,
         tone: 'neutral',
         title: 'Maior categoria',
         message: `${getCategoryLabel(categoryId === 'uncategorized' ? null : categoryId)} concentrou ${formatPercent(
@@ -90,15 +100,23 @@ export class GenerateInsights {
       (accumulator, item) => accumulator + item.monthlyEstimate,
       0,
     );
+    const recurringAnnual = recurring.reduce(
+      (accumulator, item) => accumulator + (item.annualEstimate ?? item.monthlyEstimate * 12),
+      0,
+    );
 
     if (recurring.length > 0 && recurringTotal > 0) {
       insights.push({
         id: 'recurring',
+        priority: 70,
         tone: 'warning',
         title: 'Possíveis recorrências',
         message: `${formatInteger(recurring.length)} ${
           recurring.length === 1 ? 'despesa recorrente' : 'despesas recorrentes'
-        } somam cerca de ${formatCurrency(recurringTotal, currency)} por mês.`,
+        } somam cerca de ${formatCurrency(recurringTotal, currency)} por mês (${formatCurrency(
+          recurringAnnual,
+          currency,
+        )} por ano).`,
         action: null,
       });
     }
@@ -106,6 +124,7 @@ export class GenerateInsights {
     if (summary.totalIncome > 0) {
       insights.push({
         id: 'savings-rate',
+        priority: 50,
         tone:
           summary.savingsRate >= 0.2
             ? 'positive'
@@ -134,6 +153,7 @@ export class GenerateInsights {
     if (uncategorized.length > 0) {
       insights.push({
         id: 'uncategorized',
+        priority: 100,
         tone: 'warning',
         title: 'Transações sem categoria',
         message: `${formatInteger(uncategorized.length)} ${
@@ -152,6 +172,7 @@ export class GenerateInsights {
     if (largestExpense) {
       insights.push({
         id: 'largest-expense',
+        priority: 30,
         tone: 'neutral',
         title: 'Maior despesa',
         message: `${largestExpense.merchant || largestExpense.description}: ${formatCurrency(
@@ -167,6 +188,7 @@ export class GenerateInsights {
     if (days > 0 && summary.netExpenses > 0) {
       insights.push({
         id: 'daily-average',
+        priority: 20,
         tone: 'neutral',
         title: 'Média diária',
         message: `O gasto médio foi de ${formatCurrency(
@@ -177,6 +199,75 @@ export class GenerateInsights {
       });
     }
 
-    return insights.slice(0, 6);
+    const merchantTotals = new Map();
+
+    for (const transaction of transactions) {
+      if (!transaction.countsAsExpense) {
+        continue;
+      }
+
+      const label = transaction.merchant || transaction.description;
+      const key = normalizeText(label);
+      const current = merchantTotals.get(key) ?? { label, amount: 0, count: 0 };
+      current.amount += Math.abs(transaction.amount);
+      current.count += 1;
+      merchantTotals.set(key, current);
+    }
+
+    const topMerchant = [...merchantTotals.values()].sort(
+      (first, second) => second.amount - first.amount,
+    )[0];
+
+    if (topMerchant && topMerchant.count >= 2) {
+      insights.push({
+        id: 'top-merchant',
+        priority: 40,
+        tone: 'neutral',
+        title: 'Comerciante frequente',
+        message: `${topMerchant.label} somou ${formatCurrency(
+          topMerchant.amount,
+          currency,
+        )} em ${formatInteger(topMerchant.count)} compras no período.`,
+        action: null,
+      });
+    }
+
+    const todayIso = toIsoDate(today);
+    const monthKey = period.from.slice(0, 7);
+    const isCurrentMonth =
+      monthKey === period.to.slice(0, 7) &&
+      monthKey === todayIso.slice(0, 7) &&
+      todayIso >= period.from &&
+      todayIso <= period.to;
+
+    if (isCurrentMonth && summary.netExpenses > 0) {
+      const elapsedDays = daysInRange(period.from, todayIso);
+      const totalDays = daysInRange(period.from, period.to);
+
+      if (elapsedDays >= 3 && elapsedDays < totalDays) {
+        const dailyAverage = summary.netExpenses / elapsedDays;
+        const projected = dailyAverage * totalDays;
+
+        insights.push({
+          id: 'month-projection',
+          priority: 80,
+          tone: 'neutral',
+          title: 'Projeção do mês',
+          message: `No ritmo atual (${formatCurrency(
+            dailyAverage,
+            currency,
+          )} por dia), o mês deve fechar em cerca de ${formatCurrency(
+            projected,
+            currency,
+          )}. Projeção simples, baseada na média diária.`,
+          action: null,
+        });
+      }
+    }
+
+    return insights
+      .sort((first, second) => second.priority - first.priority)
+      .slice(0, 6)
+      .map(({ priority: _priority, ...insight }) => insight);
   }
 }

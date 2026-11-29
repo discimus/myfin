@@ -277,15 +277,59 @@ function normalizeCustomRules(customRules) {
 }
 
 /**
+ * Verifica se a categoria faz sentido para o sinal da transação.
+ * Transferências e estornos são válidos nos dois sentidos; receitas só em
+ * entradas e despesas só em saídas.
+ *
  * @param {string} categoryId
  * @param {number} amount
- * @returns {{ categoryId: string|null, isTransfer: boolean, isRefund: boolean }}
+ * @returns {boolean}
  */
-function resultFor(categoryId, amount) {
+export function isCategoryCompatible(categoryId, amount) {
+  const category = CATEGORY_BY_ID.get(categoryId);
+
+  if (!category) {
+    return false;
+  }
+
+  if (category.kind === CATEGORY_KIND.transfer || category.kind === CATEGORY_KIND.refund) {
+    return true;
+  }
+
+  if (amount > 0) {
+    return category.kind === CATEGORY_KIND.income;
+  }
+
+  if (amount < 0) {
+    return category.kind === CATEGORY_KIND.expense;
+  }
+
+  return true;
+}
+
+/**
+ * @param {string} categoryId
+ * @param {number} amount
+ * @param {string} source
+ * @param {number} [confidence]
+ * @param {string|null} [evidence]
+ * @returns {{
+ *   categoryId: string|null,
+ *   isTransfer: boolean,
+ *   isRefund: boolean,
+ *   source: string|null,
+ *   confidence: number,
+ *   evidence: string|null
+ * }}
+ */
+function resultFor(categoryId, amount, source, confidence = 1, evidence = null) {
   return {
     categoryId,
     isTransfer: categoryId === 'transfer',
     isRefund: categoryId === 'refund' && amount > 0,
+    source,
+    confidence,
+    evidence,
   };
 }
 
@@ -299,41 +343,73 @@ function resultFor(categoryId, amount) {
  *   type?: string
  * }} transaction
  * @param {Array<{ keyword: string, categoryId: string }>} [customRules]
- * @returns {{ categoryId: string|null, isTransfer: boolean, isRefund: boolean }}
+ * @returns {{
+ *   categoryId: string|null,
+ *   isTransfer: boolean,
+ *   isRefund: boolean,
+ *   source: string|null,
+ *   confidence: number,
+ *   evidence: string|null
+ * }}
  */
 export function inferCategory(transaction, customRules = []) {
   const text = normalizeText(`${transaction.description} ${transaction.merchant ?? ''}`);
   const isRefundText = REFUND_KEYWORDS.some((keyword) => containsKeyword(text, keyword));
 
   if (transaction.amount > 0 && isRefundText) {
-    return resultFor('refund', transaction.amount);
+    return resultFor('refund', transaction.amount, 'refund', 1);
   }
 
   if (['TRANSFER', 'XFER'].includes(String(transaction.type ?? '').toUpperCase())) {
-    return resultFor('transfer', transaction.amount);
+    return resultFor('transfer', transaction.amount, 'transfer', 1);
   }
 
-  const customMatch = normalizeCustomRules(customRules).find((customRule) =>
-    containsKeyword(text, customRule.keyword),
+  const customMatch = normalizeCustomRules(customRules).find(
+    (customRule) =>
+      containsKeyword(text, customRule.keyword) &&
+      isCategoryCompatible(customRule.categoryId, transaction.amount),
   );
 
   if (customMatch) {
-    return resultFor(customMatch.categoryId, transaction.amount);
+    return resultFor(
+      customMatch.categoryId,
+      transaction.amount,
+      'custom-rule',
+      0.95,
+      customMatch.keyword,
+    );
   }
 
-  const defaultMatch = DEFAULT_RULES.find((candidate) =>
-    candidate.keywords.some((keyword) => containsKeyword(text, keyword)),
+  const defaultMatch = DEFAULT_RULES.find(
+    (candidate) =>
+      isCategoryCompatible(candidate.categoryId, transaction.amount) &&
+      candidate.keywords.some((keyword) => containsKeyword(text, keyword)),
   );
 
   if (defaultMatch) {
-    return resultFor(defaultMatch.categoryId, transaction.amount);
+    const keyword = defaultMatch.keywords.find((candidate) => containsKeyword(text, candidate));
+
+    return resultFor(
+      defaultMatch.categoryId,
+      transaction.amount,
+      'default-rule',
+      0.8,
+      keyword ?? null,
+    );
   }
 
   if (transaction.amount > 0) {
-    return resultFor('other-income', transaction.amount);
+    return resultFor('other-income', transaction.amount, 'fallback', 0.5);
   }
 
-  return { categoryId: null, isTransfer: false, isRefund: false };
+  return {
+    categoryId: null,
+    isTransfer: false,
+    isRefund: false,
+    source: null,
+    confidence: 0,
+    evidence: null,
+  };
 }
 
 /**

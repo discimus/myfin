@@ -17,13 +17,16 @@ orçamento acontecem localmente.
   personalizado.
 - Comparação com o período anterior em receitas, despesas e saldo.
 - Categorização automática de comerciantes e regras editáveis pelo usuário.
+- Aprendizado local por comerciante: ao corrigir uma categoria, transações semelhantes
+  passam a ser sugeridas com a mesma categoria, com a origem da decisão visível.
 - Tratamento separado de transferências e estornos, com possibilidade de reclassificação.
 - Abas de **Visão geral**, **Transações**, **Insights** e **Orçamento**.
 - Busca, filtros por categoria/tipo, ordenação e exportação CSV das transações filtradas.
 - Detalhe da transação com edição de categoria, exclusão do resumo e aplicação a transações
   semelhantes.
-- Insights locais: variação de despesas, maior categoria, taxa de poupança, recorrências,
-  transações sem categoria, média diária e maior despesa.
+- Insights locais: variação de despesas, maior categoria, comerciante frequente, projeção
+  simples do mês em curso, taxa de poupança, recorrências (com custo anual), transações sem
+  categoria, média diária e maior despesa.
 - Detecção heurística de despesas recorrentes e possíveis assinaturas.
 - Orçamento mensal por categoria, salvo localmente.
 - Dados de exemplo com um clique, abrindo o painel direto.
@@ -34,6 +37,8 @@ orçamento acontecem localmente.
 - Detecção do charset do arquivo (UTF-8 ou Windows-1252) antes do parsing.
 - Design System Material Design 3 com foco visível e suporte a `prefers-reduced-motion`.
 - Chart.js e Luxon carregados sob demanda.
+- Gráficos de fluxo por dia, distribuição por categoria, evolução mensal (receitas, despesas
+  e saldo) e Sankey do dinheiro.
 - Roboto variable self-hosted, sem requisições a fontes externas.
 
 ## Tecnologias
@@ -78,7 +83,7 @@ O Vite abre a aplicação em `http://localhost:5173`.
 ```text
 src/
 ├── core/
-│   ├── domain/          # Transaction, BankAccount, FinancialSummary, categoria
+│   ├── domain/          # Transaction, BankAccount, FinancialSummary, categoria e memória de comerciante
 │   ├── ports/           # Contratos de parser, repositórios e preferências
 │   ├── utils/           # Datas, números, cores e períodos
 │   └── errors.js
@@ -109,6 +114,18 @@ O código segue uma separação em camadas:
 - **Aplicação** orquestra casos de uso e depende apenas de portas e entidades.
 - **Infraestrutura** implementa parser OFX, IndexedDB, preferências locais, demo e ChartBuilder.
 - **Apresentação** renderiza a interface e injeta os casos de uso.
+
+A classificação de transações segue esta precedência:
+
+1. override explícito do usuário;
+2. regra personalizada por palavra-chave;
+3. memória local de comerciante (correspondência exata ou fuzzy);
+4. regra padrão do catálogo;
+5. fallback pelo sinal da transação (entrada vira "Outras receitas").
+
+Categorias de receita e despesa não se misturam: a inferência respeita o sinal e as flags de
+transferência/estorno. A origem e a confiança da categoria ficam visíveis no detalhe da
+transação.
 
 Casos de uso principais:
 

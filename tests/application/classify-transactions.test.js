@@ -32,6 +32,7 @@ describe('ClassifyTransactions', () => {
     });
 
     expect(result.categoryId).toBe('leisure');
+    expect(result.categorySource).toBe('user');
     expect(result.countsAsExpense).toBe(true);
   });
 
@@ -80,5 +81,80 @@ describe('ClassifyTransactions', () => {
     });
 
     expect(result.categoryId).toBe('leisure');
+    expect(result.categorySource).toBe('rule');
+  });
+
+  it('usa a memória de comerciante quando não há regra', () => {
+    const [result] = useCase.execute({
+      transactions: [transaction({ amount: -250, description: 'SUPERMERCADO EXTRA LTDA' })],
+      merchantMemory: {
+        'supermercado extra': {
+          label: 'Supermercado Extra',
+          counts: { shopping: 3 },
+        },
+      },
+    });
+
+    expect(result.categoryId).toBe('shopping');
+    expect(result.categorySource).toBe('memory');
+    expect(result.categoryConfidence).toBeGreaterThan(0.8);
+    expect(result.categoryEvidence).toBe('Supermercado Extra');
+  });
+
+  it('dá precedência à regra do usuário sobre a memória', () => {
+    const [result] = useCase.execute({
+      transactions: [transaction({ amount: -250, description: 'Supermercado Extra' })],
+      rules: [{ keyword: 'supermercado extra', categoryId: 'leisure' }],
+      merchantMemory: {
+        'supermercado extra': {
+          label: 'Supermercado Extra',
+          counts: { shopping: 10 },
+        },
+      },
+    });
+
+    expect(result.categoryId).toBe('leisure');
+    expect(result.categorySource).toBe('rule');
+  });
+
+  it('não usa memória incompatível com o sinal da transação', () => {
+    const [result] = useCase.execute({
+      transactions: [
+        transaction({ amount: 100, description: 'Supermercado Extra', type: 'CREDIT' }),
+      ],
+      merchantMemory: {
+        'supermercado extra': {
+          label: 'Supermercado Extra',
+          counts: { groceries: 10 },
+        },
+      },
+    });
+
+    expect(result.categoryId).toBe('other-income');
+    expect(result.categorySource).toBe('fallback');
+  });
+
+  it('mantém estornos e transferências acima da memória', () => {
+    const [refund, transfer] = useCase.execute({
+      transactions: [
+        transaction({ amount: 45, description: 'Estorno Supermercado Extra', type: 'CREDIT' }),
+        transaction({ amount: -500, description: 'Transferência', type: 'TRANSFER' }),
+      ],
+      merchantMemory: {
+        'supermercado extra': {
+          label: 'Supermercado Extra',
+          counts: { groceries: 10 },
+        },
+        transferencia: {
+          label: 'Transferência',
+          counts: { housing: 10 },
+        },
+      },
+    });
+
+    expect(refund.isRefund).toBe(true);
+    expect(refund.categoryId).toBe('refund');
+    expect(transfer.isTransfer).toBe(true);
+    expect(transfer.categoryId).toBe('transfer');
   });
 });

@@ -55,17 +55,43 @@ describe('LocalPreferencesRepository', () => {
     expect(repository.getBudgets()).toEqual({ leisure: 120.5 });
   });
 
+  it('registra e persiste a memória de comerciantes', () => {
+    const storage = new MemoryStorage();
+    const repository = new LocalPreferencesRepository({ storage });
+
+    repository.recordMerchantCategory('Supermercado Extra', 'groceries');
+    repository.recordMerchantCategory('SUPERMERCADO EXTRA', 'groceries');
+
+    expect(repository.getMerchantMemory()['supermercado extra'].counts).toEqual({
+      groceries: 2,
+    });
+
+    const reloaded = new LocalPreferencesRepository({ storage });
+    expect(reloaded.getMerchantMemory()['supermercado extra'].counts).toEqual({
+      groceries: 2,
+    });
+
+    reloaded.setMerchantMemory({
+      mercado: { label: 'Mercado', counts: { groceries: 1 } },
+    });
+    expect(reloaded.getMerchantMemory()).toEqual({
+      mercado: { label: 'Mercado', counts: { groceries: 1 } },
+    });
+  });
+
   it('limpa todas as preferências', () => {
     const repository = new LocalPreferencesRepository({ storage: new MemoryStorage() });
     repository.saveOverride('tx:1', { categoryId: 'leisure' });
     repository.addRule({ keyword: 'teste', categoryId: 'leisure' });
     repository.setBudget('leisure', 100);
+    repository.recordMerchantCategory('Loja', 'shopping');
 
     repository.clear();
 
     expect(repository.getOverrides()).toEqual({});
     expect(repository.getRules()).toEqual([]);
     expect(repository.getBudgets()).toEqual({});
+    expect(repository.getMerchantMemory()).toEqual({});
   });
 
   it('funciona em memória quando o armazenamento é indisponível', () => {

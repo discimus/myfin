@@ -31,6 +31,30 @@ export class PreferencesRepository {
     throw new Error('PreferencesRepository.setBudget não implementado.');
   }
 
+  /**
+   * @returns {import('../domain/merchant-memory.js').MerchantMemory}
+   */
+  getMerchantMemory() {
+    throw new Error('PreferencesRepository.getMerchantMemory não implementado.');
+  }
+
+  /**
+   * @param {string} _merchant
+   * @param {string} _categoryId
+   * @returns {import('../domain/merchant-memory.js').MerchantMemory}
+   */
+  recordMerchantCategory(_merchant, _categoryId) {
+    throw new Error('PreferencesRepository.recordMerchantCategory não implementado.');
+  }
+
+  /**
+   * @param {import('../domain/merchant-memory.js').MerchantMemory} _memory
+   * @returns {import('../domain/merchant-memory.js').MerchantMemory}
+   */
+  setMerchantMemory(_memory) {
+    throw new Error('PreferencesRepository.setMerchantMemory não implementado.');
+  }
+
   clear() {
     throw new Error('PreferencesRepository.clear não implementado.');
   }

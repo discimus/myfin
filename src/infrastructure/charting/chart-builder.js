@@ -4,7 +4,7 @@ import {
   formatInteger,
   formatPercent,
 } from '../../core/utils/number.js';
-import { formatDate, formatDayMonth } from '../../core/utils/date.js';
+import { formatDate, formatDayMonth, formatMonth } from '../../core/utils/date.js';
 import { hexToRgba } from '../../core/utils/color.js';
 import { DEFAULT_CHART_THEME } from './chart-palette.js';
 
@@ -406,6 +406,122 @@ export class ChartBuilder {
       default:
         return this.#theme.text;
     }
+  }
+
+  /**
+   * Evolução mensal com barras de receita/despesa e linha de saldo.
+   *
+   * @param {HTMLCanvasElement} canvas
+   * @param {{
+   *   labels: string[],
+   *   incomes: number[],
+   *   expenses: number[],
+   *   balances: number[],
+   *   currency: string
+   * }} input
+   * @returns {Promise<import('chart.js').Chart>}
+   */
+  async renderMonthlyFlow(canvas, { labels, incomes, expenses, balances, currency }) {
+    const Chart = await this.#loadChart();
+
+    this.destroy(canvas);
+
+    const chart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [
+          {
+            type: 'bar',
+            label: 'Receitas',
+            data: incomes,
+            backgroundColor: this.#theme.income,
+            hoverBackgroundColor: this.#theme.income,
+            borderRadius: 6,
+            borderSkipped: false,
+            maxBarThickness: 24,
+          },
+          {
+            type: 'bar',
+            label: 'Despesas',
+            data: expenses,
+            backgroundColor: this.#theme.expense,
+            hoverBackgroundColor: this.#theme.expense,
+            borderRadius: 6,
+            borderSkipped: false,
+            maxBarThickness: 24,
+          },
+          {
+            type: 'line',
+            label: 'Saldo',
+            data: balances,
+            borderColor: this.#theme.palette[5] ?? this.#theme.text,
+            backgroundColor: hexToRgba(this.#theme.palette[5] ?? this.#theme.text, 0.12),
+            borderWidth: 2,
+            pointRadius: 3,
+            pointHoverRadius: 4,
+            tension: 0.3,
+            fill: false,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: prefersReducedMotion() ? false : { duration: 350 },
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              color: this.#theme.text,
+              maxRotation: 0,
+              autoSkipPadding: 12,
+              callback: (_value, index) => formatMonth(labels[index], this.#locale),
+            },
+          },
+          y: {
+            grid: { color: hexToRgba(this.#theme.grid, 0.28) },
+            border: { display: false },
+            ticks: {
+              color: this.#theme.text,
+              callback: (value) => formatCompactCurrency(Number(value), currency, this.#locale),
+            },
+          },
+        },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: {
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 8,
+              boxHeight: 8,
+              padding: 16,
+              color: this.#theme.text,
+              font: { family: this.#theme.fontFamily, size: 12 },
+            },
+          },
+          tooltip: {
+            ...this.#tooltipTheme(),
+            displayColors: true,
+            callbacks: {
+              title: (items) => formatMonth(labels[items[0]?.dataIndex], this.#locale),
+              label: (context) =>
+                `${context.dataset.label}: ${formatCurrency(
+                  context.parsed.y,
+                  currency,
+                  this.#locale,
+                )}`,
+            },
+          },
+        },
+      },
+    });
+
+    this.#charts.set(canvas, chart);
+
+    return chart;
   }
 
   #tooltipTheme() {

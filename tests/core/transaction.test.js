@@ -73,6 +73,26 @@ describe('Transaction', () => {
     });
   });
 
+  it('guarda a proveniência da classificação sem serializá-la', () => {
+    const transaction = new Transaction({
+      amount: -50,
+      description: 'Mercado',
+      postedAt: '2024-01-01',
+      categoryId: 'groceries',
+      categorySource: 'memory',
+      categoryConfidence: 0.87,
+      categoryEvidence: 'Supermercado Extra',
+    });
+
+    expect(transaction.categorySource).toBe('memory');
+    expect(transaction.categoryConfidence).toBe(0.87);
+    expect(transaction.categoryEvidence).toBe('Supermercado Extra');
+    expect(transaction.toJSON()).not.toHaveProperty('categorySource');
+
+    const reclassified = transaction.withClassification({ categoryId: 'leisure' });
+    expect(reclassified.categorySource).toBe('memory');
+  });
+
   it('respeita transferências, estornos e exclusões no resumo', () => {
     const transfer = new Transaction({
       amount: -500,

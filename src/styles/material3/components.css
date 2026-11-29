@@ -1619,6 +1619,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.transaction-classification {
+  margin-top: -8px;
+}
+
 .sheet-handle {
   display: none;
 }

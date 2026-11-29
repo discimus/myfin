@@ -70,6 +70,7 @@ describe('GenerateInsights', () => {
       categoryId: 'housing',
     });
     expect(byId.get('recurring').message).toContain('150,00');
+    expect(byId.get('recurring').message).toContain('1.800,00');
     expect(byId.get('savings-rate').message).toContain('63%');
     expect(byId.get('uncategorized').action).toEqual({
       type: 'filter',
@@ -77,6 +78,80 @@ describe('GenerateInsights', () => {
     });
     expect(byId.get('largest-expense').message).toContain('Aluguel');
     expect(insights).toHaveLength(6);
+  });
+
+  it('destaca o comerciante que mais consumiu', () => {
+    const transactions = [
+      transaction({
+        amount: -100,
+        description: 'Mercado',
+        date: '2024-01-02',
+        categoryId: 'groceries',
+      }),
+      transaction({
+        amount: -200,
+        description: 'Mercado',
+        date: '2024-01-05',
+        categoryId: 'groceries',
+      }),
+      transaction({
+        amount: -50,
+        description: 'Padaria',
+        date: '2024-01-06',
+        categoryId: 'groceries',
+      }),
+    ];
+    const insights = useCase.execute({
+      transactions,
+      summary: FinancialSummary.fromTransactions(transactions),
+      period: { from: '2024-01-01', to: '2024-01-31' },
+    });
+    const topMerchant = insights.find((insight) => insight.id === 'top-merchant');
+
+    expect(topMerchant.message).toContain('Mercado');
+    expect(topMerchant.message).toContain('300,00');
+    expect(topMerchant.message).toContain('2 compras');
+  });
+
+  it('projeta o fechamento do mês em curso com base na média diária', () => {
+    const transactions = [
+      transaction({
+        amount: 3000,
+        description: 'Salário',
+        date: '2024-01-02',
+        categoryId: 'salary',
+        type: 'CREDIT',
+      }),
+      transaction({
+        amount: -310,
+        description: 'Mercado',
+        date: '2024-01-05',
+        categoryId: 'groceries',
+      }),
+    ];
+    const insights = useCase.execute({
+      transactions,
+      summary: FinancialSummary.fromTransactions(transactions),
+      period: { from: '2024-01-01', to: '2024-01-31' },
+      today: new Date('2024-01-10T12:00:00Z'),
+    });
+    const projection = insights.find((insight) => insight.id === 'month-projection');
+
+    expect(projection.message).toContain('31,00 por dia');
+    expect(projection.message).toContain('961,00');
+    expect(projection.message).toContain('Projeção simples');
+  });
+
+  it('não projeta meses passados', () => {
+    const summary = FinancialSummary.fromTransactions(currentTransactions);
+    const insights = useCase.execute({
+      transactions: currentTransactions,
+      summary,
+      period: { from: '2024-01-01', to: '2024-01-31' },
+      today: new Date('2024-03-15T12:00:00Z'),
+    });
+
+    expect(insights.some((insight) => insight.id === 'month-projection')).toBe(false);
   });
 
   it('omite comparação quando não há período anterior', () => {
