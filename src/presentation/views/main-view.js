@@ -1,5 +1,5 @@
 import { AppError } from '../../core/errors.js';
-import { Account } from '../../core/domain/account.js';
+import { Account, accountFingerprint, suggestedAccountName } from '../../core/domain/account.js';
 import { PurgeDemoData } from '../../application/usecases/purge-demo-data.js';
 import {
   BalanceSnapshot,
@@ -19,6 +19,7 @@ import { ComparisonPanel } from '../components/comparison-panel.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { createOption } from '../dom.js';
 import { FileInput } from '../components/file-input.js';
+import { ImportBatchDialog } from '../components/import-batch-dialog.js';
 import { ImportReviewDialog } from '../components/import-review-dialog.js';
 import { ImportsPanel } from '../components/imports-panel.js';
 import { InsightsPanel } from '../components/insights-panel.js';
@@ -33,6 +34,7 @@ import { readChartTheme } from '../theme.js';
 import { downloadTransactionsCsv } from '../utils/csv.js';
 
 const SELECTED_ACCOUNT_KEY = 'myfin:selected-account';
+const BATCH_PROGRESS_DELAY_MS = 20;
 
 /**
  * View principal: orquestra importação, período, painéis, categorias,
@@ -51,6 +53,9 @@ export class MainView {
   #ledgerRepository;
   #realLedgerRepository;
   #demoLedgerRepository;
+  #temporaryLedgerRepository;
+  #temporaryPreferencesRepository;
+  #prepareImportBatch;
   #purgeDemoData;
   #mode = 'real';
   #chartBuilder;
@@ -71,6 +76,7 @@ export class MainView {
   #budgetPanel;
   #transactionDialog;
   #importReview;
+  #importBatch;
   #snackbar;
   #processing = false;
   #account = null;
@@ -104,6 +110,9 @@ export class MainView {
    *   sessionRepository: import('../../core/ports/session-repository.js').SessionRepository,
    *   ledgerRepository: import('../../core/ports/ledger-repository.js').LedgerRepository,
    *   demoLedgerRepository: import('../../core/ports/ledger-repository.js').LedgerRepository,
+   *   temporaryLedgerRepository: import('../../core/ports/ledger-repository.js').LedgerRepository,
+   *   temporaryPreferencesRepository: import('../../core/ports/preferences-repository.js').PreferencesRepository,
+   *   prepareImportBatch: import('../../application/usecases/prepare-import-batch.js').PrepareImportBatch,
    *   chartBuilder: import('../../infrastructure/charting/chart-builder.js').ChartBuilder,
    *   demoFile: { name: string, text: () => Promise<string> }
    * }} options
@@ -119,6 +128,9 @@ export class MainView {
     sessionRepository,
     ledgerRepository,
     demoLedgerRepository,
+    temporaryLedgerRepository,
+    temporaryPreferencesRepository,
+    prepareImportBatch,
     chartBuilder,
     demoFile,
   }) {
@@ -138,6 +150,9 @@ export class MainView {
     this.#ledgerRepository = ledgerRepository;
     this.#realLedgerRepository = ledgerRepository;
     this.#demoLedgerRepository = demoLedgerRepository;
+    this.#temporaryLedgerRepository = temporaryLedgerRepository;
+    this.#temporaryPreferencesRepository = temporaryPreferencesRepository;
+    this.#prepareImportBatch = prepareImportBatch;
     this.#purgeDemoData = new PurgeDemoData({ repository: ledgerRepository });
     this.#chartBuilder = chartBuilder;
     this.#demoFile = demoFile;
@@ -148,7 +163,7 @@ export class MainView {
       input: this.#elements.input,
       dropzone: this.#elements.dropzone,
       fileNameElement: this.#elements.fileName,
-      onSelect: (file) => this.#processFile(file),
+      onSelect: (files) => this.#processFiles(files),
     });
 
     this.#periodSelector = new PeriodSelector({
@@ -222,6 +237,12 @@ export class MainView {
       onConfirm: (input) => this.#handleImportConfirm(input),
       onCancel: () => this.#handleImportCancel(),
       onOpenImports: (duplicateImport) => this.#handleDuplicateOpen(duplicateImport),
+    });
+    this.#importBatch = new ImportBatchDialog({
+      dialog: this.#elements.importBatchDialog,
+      elements: this.#elements.importBatchElements,
+      onConfirm: (input) => this.#handleBatchConfirm(input),
+      onCancel: () => this.#handleBatchCancel(),
     });
     this.#accountDialog = new AccountDialog({
       dialog: this.#elements.accountDialog,
@@ -339,6 +360,8 @@ export class MainView {
       uploadProgress: this.#get('#upload-progress'),
       demoButton: this.#get('#demo-button'),
       demoBanner: this.#get('#demo-banner'),
+      demoBannerTitle: this.#get('#demo-banner-title'),
+      demoBannerMessage: this.#get('#demo-banner-message'),
       demoChip: this.#get('#demo-chip'),
       demoImport: this.#get('#demo-import'),
       demoExit: this.#get('#demo-exit'),
@@ -482,6 +505,21 @@ export class MainView {
         cancel: this.#get('#review-cancel'),
         close: this.#get('#review-close'),
       },
+      importBatchDialog: this.#get('#import-batch'),
+      importBatchElements: {
+        summary: this.#get('#import-batch-summary'),
+        files: this.#get('#batch-files'),
+        groups: this.#get('#batch-groups'),
+        progress: this.#get('#batch-progress'),
+        progressBar: this.#get('#batch-progress-bar'),
+        progressText: this.#get('#batch-progress-text'),
+        remember: this.#get('#batch-remember'),
+        saveRaw: this.#get('#batch-save-raw'),
+        note: this.#get('#batch-note'),
+        confirm: this.#get('#batch-confirm'),
+        cancel: this.#get('#batch-cancel'),
+        close: this.#get('#batch-close'),
+      },
       transactionDialog: this.#get('#transaction-dialog'),
       transactionDialogElements: {
         description: this.#get('#detail-description'),
@@ -564,7 +602,7 @@ export class MainView {
   };
 
   #handleDemoExit = () => {
-    void this.#exitDemoMode();
+    void this.#exitTransientMode();
   };
 
   #useRealContext() {
@@ -578,6 +616,13 @@ export class MainView {
     this.#mode = 'demo';
     this.#ledgerRepository = this.#demoLedgerRepository;
     this.#preferencesRepository = this.#demoPreferencesRepository;
+    this.#updateModeUI();
+  }
+
+  #useTemporaryContext() {
+    this.#mode = 'temporary';
+    this.#ledgerRepository = this.#temporaryLedgerRepository;
+    this.#preferencesRepository = this.#temporaryPreferencesRepository;
     this.#updateModeUI();
   }
 
@@ -595,14 +640,37 @@ export class MainView {
     this.#announce('Modo demonstração ativado. Nada será salvo.');
   }
 
-  async #exitDemoMode() {
-    if (this.#mode !== 'demo') {
+  async #enterTemporaryMode() {
+    if (!this.#temporaryLedgerRepository || !this.#temporaryPreferencesRepository) {
       return;
     }
 
+    this.#useTemporaryContext();
+    await this.#temporaryLedgerRepository.clear();
+    this.#temporaryPreferencesRepository.clear();
+    this.#selectedAccountId = 'all';
+    this.#resetViewState();
+    this.#updateModeUI();
+    this.#announce('Sessão temporária iniciada. O lote não será salvo.');
+  }
+
+  async #exitTransientMode() {
+    if (this.#mode === 'real') {
+      return;
+    }
+
+    const previousMode = this.#mode;
+
     this.#useRealContext();
-    await this.#demoLedgerRepository.clear();
-    this.#demoPreferencesRepository.clear();
+
+    if (previousMode === 'demo') {
+      await this.#demoLedgerRepository.clear();
+      this.#demoPreferencesRepository.clear();
+    } else {
+      await this.#temporaryLedgerRepository.clear();
+      this.#temporaryPreferencesRepository.clear();
+    }
+
     this.#selectedAccountId = 'all';
     this.#resetViewState();
     await this.#loadLedger();
@@ -625,7 +693,10 @@ export class MainView {
     }
 
     this.#updateModeUI();
-    this.#snackbar.show('Você saiu do modo demonstração.', { duration: 5000 });
+    this.#snackbar.show(
+      previousMode === 'demo' ? 'Você saiu do modo demonstração.' : 'Sessão temporária encerrada.',
+      { duration: 5000 },
+    );
   }
 
   async #purgeLegacyDemoData() {
@@ -699,11 +770,35 @@ export class MainView {
 
   #updateModeUI() {
     const demo = this.#mode === 'demo';
+    const temporary = this.#mode === 'temporary';
+    const transient = demo || temporary;
 
-    this.#elements.demoBanner.hidden = !demo;
-    this.#elements.demoChip.hidden = !demo;
-    this.#elements.clearData.hidden = demo;
+    this.#elements.demoBanner.hidden = !transient;
+    this.#elements.demoChip.hidden = !transient;
+    this.#elements.clearData.hidden = transient;
     this.#root.dataset.mode = this.#mode;
+
+    if (demo) {
+      this.#elements.demoBannerTitle.textContent = 'Modo demonstração';
+      this.#elements.demoBannerMessage.textContent =
+        'Você está explorando dados fictícios. Nada será salvo no seu histórico real e a demonstração reinicia ao recarregar a página.';
+      this.#elements.demoImport.hidden = false;
+      this.#elements.demoExit.textContent = 'Sair da demonstração';
+      this.#elements.demoChip.textContent = 'Demonstração';
+    } else if (temporary) {
+      this.#elements.demoBannerTitle.textContent = 'Sessão temporária';
+      this.#elements.demoBannerMessage.textContent =
+        'Este lote não será salvo no histórico. A sessão fica apenas em memória e desaparece ao recarregar a página.';
+      this.#elements.demoImport.hidden = true;
+      this.#elements.demoExit.textContent = 'Sair da sessão';
+      this.#elements.demoChip.textContent = 'Temporária';
+    } else {
+      this.#elements.demoBannerTitle.textContent = '';
+      this.#elements.demoBannerMessage.textContent = '';
+      this.#elements.demoImport.hidden = false;
+      this.#elements.demoExit.textContent = 'Sair da demonstração';
+      this.#elements.demoChip.textContent = 'Demonstração';
+    }
   }
 
   #persistSelectedAccount(accountId) {
@@ -711,6 +806,236 @@ export class MainView {
       writeSelectedAccount(accountId);
     }
   }
+
+  /**
+   * @param {File[]} files
+   */
+  async #processFiles(files) {
+    if (!Array.isArray(files) || files.length === 0 || this.#processing) {
+      return;
+    }
+
+    if (files.length === 1) {
+      await this.#processFile(files[0]);
+      return;
+    }
+
+    const validation = this.#prepareImportBatch.validate(files);
+
+    if (!validation.valid) {
+      this.#showAlert(validation.message);
+      this.#announce(validation.message);
+      this.#fileInput.reset();
+      return;
+    }
+
+    if (this.#mode !== 'real') {
+      await this.#exitTransientMode();
+    }
+
+    this.#processing = true;
+    this.#fileInput.setFileName(`${files.length} arquivos selecionados`);
+    this.#clearAlert();
+    this.#setBusy(true);
+
+    try {
+      await this.#loadLedger();
+      const { items, groups } = await this.#prepareImportBatch.execute(files, {
+        accounts: this.#accounts.map((account) => account.toJSON()),
+        imports: this.#imports,
+        importTransactions: this.#importTransactions,
+      });
+      await this.#logBatchPreparation(items);
+      this.#importBatch.open({ items, groups });
+    } catch (error) {
+      console.error(error);
+      const message = this.#messageFor(error);
+      this.#showAlert(message);
+      this.#announce(message);
+      this.#fileInput.reset();
+    } finally {
+      this.#processing = false;
+      this.#setBusy(false);
+    }
+  }
+
+  /**
+   * Registra no histórico o resultado da preparação: falhas de leitura e
+   * arquivos já importados. Itens prontos são registrados apenas ao salvar.
+   *
+   * @param {Array<Object>} items
+   */
+  async #logBatchPreparation(items) {
+    for (const item of items) {
+      this.#parseDurationMs = item.durationMs;
+
+      if (item.status === 'error') {
+        item.message = this.#messageFor(item.error);
+        await this.#recordImportLog(
+          this.#createImportLog({
+            status: 'failed',
+            file: { name: item.fileName, size: item.size },
+            message: item.message,
+            code: item.error?.name ?? 'parse-error',
+            source: 'ofx',
+          }),
+        );
+        continue;
+      }
+
+      if (item.reason === 'duplicate-history') {
+        item.message = `Já importado em ${formatDate(item.duplicateImport.importedAt)} nesta conta.`;
+        await this.#recordImportLog(
+          this.#createImportLog({
+            status: 'duplicate',
+            result: item.result,
+            account: this.#findAccountForBank(item.result.account),
+            importId: item.duplicateImport.id,
+            historyDuplicateCount: item.historyDuplicates,
+            message: item.message,
+            source: 'ofx',
+          }),
+        );
+        continue;
+      }
+
+      if (item.reason === 'duplicate-batch') {
+        item.message = 'O mesmo arquivo já aparece neste lote.';
+        await this.#recordImportLog(
+          this.#createImportLog({
+            status: 'duplicate',
+            result: item.result,
+            account: this.#findAccountForBank(item.result.account),
+            message: item.message,
+            source: 'ofx',
+          }),
+        );
+      }
+    }
+  }
+
+  #handleBatchCancel = () => {
+    this.#announce('Importação em lote cancelada.');
+    this.#fileInput.setFileName(this.#activeFileName);
+
+    if (!this.#activeFileName && !this.#dashboard) {
+      this.#fileInput.reset();
+    }
+  };
+
+  /**
+   * @param {{
+   *   items: Array<Object>,
+   *   groups: Array<Object>,
+   *   remember: boolean,
+   *   saveRawFile: boolean
+   * }} input
+   */
+  #handleBatchConfirm = async ({ items, groups, remember, saveRawFile }) => {
+    if (this.#processing) {
+      return;
+    }
+
+    this.#processing = true;
+
+    const total = items.length;
+    let completed = 0;
+    let imported = 0;
+    let failed = 0;
+    let lastAccountId = null;
+
+    try {
+      if (remember) {
+        if (this.#mode !== 'real') {
+          await this.#exitTransientMode();
+        }
+      } else {
+        await this.#enterTemporaryMode();
+      }
+
+      for (const group of groups) {
+        let openingPending = group.openingBalance !== null;
+
+        for (const item of group.items) {
+          if (item.status !== 'ready') {
+            completed += 1;
+            continue;
+          }
+
+          this.#importBatch.setProgress(completed + 1, total);
+          this.#parseDurationMs = item.durationMs;
+          const newAccount =
+            group.existing && this.#mode === 'real'
+              ? null
+              : {
+                  ...group.accountData,
+                  nickname: group.nickname || group.accountData.nickname || '',
+                };
+          const saved = await this.#handleImportConfirm({
+            result: item.result,
+            remember: true,
+            source: 'ofx',
+            silent: true,
+            deferRender: true,
+            accountId: group.accountId,
+            newAccount,
+            openingBalance: openingPending ? group.openingBalance : null,
+            openingDate: openingPending ? group.openingDate : null,
+            saveRawFile,
+          });
+
+          if (saved) {
+            imported += 1;
+            lastAccountId = group.accountId;
+            openingPending = false;
+          } else {
+            failed += 1;
+          }
+
+          completed += 1;
+          await delay(BATCH_PROGRESS_DELAY_MS);
+        }
+      }
+
+      this.#importBatch.setProgress(total, total);
+      await this.#loadLedger();
+
+      if (lastAccountId && this.#accountById(lastAccountId)) {
+        this.#selectedAccountId = lastAccountId;
+      } else {
+        this.#selectedAccountId = this.#defaultAccountSelection();
+      }
+
+      this.#persistSelectedAccount(this.#selectedAccountId);
+      this.#activateLedger({ resetFilters: true });
+      this.#importBatch.close();
+      this.#fileInput.setFileName(
+        imported > 0
+          ? remember
+            ? `${imported} arquivo(s) importado(s)`
+            : `${imported} arquivo(s) em sessão temporária`
+          : this.#activeFileName,
+      );
+
+      const failureNote = failed > 0 ? ` ? ${formatInteger(failed)} com falha` : '';
+      const message = remember
+        ? `${formatInteger(imported)} extrato(s) importado(s)${failureNote}.`
+        : `${formatInteger(imported)} extrato(s) aberto(s) na sessão temporária${failureNote}.`;
+
+      this.#snackbar.show(message, {
+        actionLabel: remember ? 'Ver importações' : 'Ver transações',
+        onAction: () => this.#tabs.setActive(remember ? 'imports' : 'transactions'),
+        duration: 7000,
+      });
+      this.#announce(message);
+    } catch (error) {
+      console.error(error);
+      this.#importBatch.close();
+      this.#showAlert('Não foi possível concluir a importação em lote.');
+    } finally {
+      this.#processing = false;
+    }
+  };
 
   /**
    * @param {{ name: string, text: () => Promise<string> }} file
@@ -721,8 +1046,8 @@ export class MainView {
       return;
     }
 
-    if (source !== 'demo' && this.#mode === 'demo') {
-      await this.#exitDemoMode();
+    if (source !== 'demo' && this.#mode !== 'real') {
+      await this.#exitTransientMode();
     }
 
     this.#processing = true;
@@ -885,6 +1210,7 @@ export class MainView {
     openingBalance = null,
     openingDate = null,
     saveRawFile = false,
+    deferRender = false,
   }) => {
     let resolvedAccount = null;
 
@@ -1081,21 +1407,28 @@ export class MainView {
           onAction: () => this.#tabs.setActive('imports'),
           duration: 7000,
         });
-        this.#fileInput.setFileName(this.#activeFileName);
+
+        if (!deferRender) {
+          this.#fileInput.setFileName(this.#activeFileName);
+        }
+
         return false;
       }
 
       await this.#loadLedger();
-      this.#selectedAccountId = account.id;
-      this.#persistSelectedAccount(this.#selectedAccountId);
-      this.#activeFileName = importRecord.fileName;
-      this.#fileInput.setFileName(this.#activeFileName);
-      this.#pendingFileName = '';
-      this.#pendingResult = null;
-      this.#pendingDuplicateImport = null;
-      this.#activateLedger({ resetFilters: true });
 
-      if (!silent) {
+      if (!deferRender) {
+        this.#selectedAccountId = account.id;
+        this.#persistSelectedAccount(this.#selectedAccountId);
+        this.#activeFileName = importRecord.fileName;
+        this.#fileInput.setFileName(this.#activeFileName);
+        this.#pendingFileName = '';
+        this.#pendingResult = null;
+        this.#pendingDuplicateImport = null;
+        this.#activateLedger({ resetFilters: true });
+      }
+
+      if (!silent && !deferRender) {
         this.#snackbar.show('Importação salva no histórico.', {
           actionLabel: 'Ver importações',
           onAction: () => this.#tabs.setActive('imports'),
@@ -1526,16 +1859,12 @@ export class MainView {
   }
 
   #findAccountForBank(bankAccount) {
-    const fingerprint = [bankAccount.bankCode, bankAccount.branch, bankAccount.accountNumber]
-      .map((part) => String(part ?? '').trim())
-      .join('|');
+    const fingerprint = accountFingerprint(bankAccount);
 
     return (
       this.#accounts.find(
         (account) =>
-          [account.bankCode, account.branch, account.accountNumber]
-            .map((part) => String(part ?? '').trim())
-            .join('|') === fingerprint && account.currency === bankAccount.currency,
+          accountFingerprint(account) === fingerprint && account.currency === bankAccount.currency,
       ) ?? null
     );
   }
@@ -2407,6 +2736,7 @@ export class MainView {
     this.#accountsPanel.destroy();
     this.#transactionDialog.destroy();
     this.#importReview.destroy();
+    this.#importBatch.destroy();
     this.#accountDialog.destroy();
     this.#confirmDialog.destroy();
     this.#snackbar.destroy();
@@ -2491,28 +2821,11 @@ function downloadStoredImport(record) {
 }
 
 /**
- * @param {import('../../core/domain/bank-account.js').BankAccount} account
- * @returns {string}
+ * @param {number} milliseconds
+ * @returns {Promise<void>}
  */
-function suggestedAccountName(account) {
-  return (
-    accountTypeLabel(account.accountType) ||
-    (account.accountNumber ? `Conta ${account.accountNumber}` : 'Conta principal')
-  );
-}
-
-/**
- * @param {string} type
- * @returns {string}
- */
-function accountTypeLabel(type) {
-  const labels = {
-    CHECKING: 'Conta corrente',
-    SAVINGS: 'Poupança',
-    MONEYMRKT: 'Conta remunerada',
-    CREDITLINE: 'Limite de crédito',
-    CD: 'Certificado de depósito',
-  };
-
-  return labels[String(type ?? '').toUpperCase()] ?? '';
+function delay(milliseconds) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
 }

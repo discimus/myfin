@@ -150,6 +150,35 @@ export function accountFingerprint(account) {
 }
 
 /**
+ * Sugere um apelido legível para uma conta recém-importada.
+ *
+ * @param {{ accountType?: string, accountNumber?: string }} account
+ * @returns {string}
+ */
+export function suggestedAccountName(account) {
+  return (
+    accountTypeLabel(account?.accountType) ||
+    (account?.accountNumber ? `Conta ${account.accountNumber}` : 'Conta principal')
+  );
+}
+
+/**
+ * @param {string} type
+ * @returns {string}
+ */
+export function accountTypeLabel(type) {
+  const labels = {
+    CHECKING: 'Conta corrente',
+    SAVINGS: 'Poupança',
+    MONEYMRKT: 'Conta remunerada',
+    CREDITLINE: 'Limite de crédito',
+    CD: 'Certificado de depósito',
+  };
+
+  return labels[String(type ?? '').toUpperCase()] ?? '';
+}
+
+/**
  * Gera um id determinístico quando há número de conta; caso contrário usa
  * UUID para permitir contas manuais.
  *

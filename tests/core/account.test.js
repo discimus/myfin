@@ -1,4 +1,10 @@
-import { Account, accountFingerprint, createAccountId } from '../../src/core/domain/account.js';
+import {
+  Account,
+  accountFingerprint,
+  accountTypeLabel,
+  createAccountId,
+  suggestedAccountName,
+} from '../../src/core/domain/account.js';
 import { BankAccount } from '../../src/core/domain/bank-account.js';
 
 describe('Account', () => {
@@ -55,5 +61,17 @@ describe('Account', () => {
 
   it('normaliza fingerprint de valores vazios', () => {
     expect(accountFingerprint({})).toBe('||');
+  });
+
+  it('sugere um apelido legível para contas novas', () => {
+    expect(suggestedAccountName({ accountType: 'CHECKING' })).toBe('Conta corrente');
+    expect(suggestedAccountName({ accountType: 'savings' })).toBe('Poupança');
+    expect(suggestedAccountName({ accountNumber: '12345-6' })).toBe('Conta 12345-6');
+    expect(suggestedAccountName({})).toBe('Conta principal');
+  });
+
+  it('traduz apenas tipos de conta conhecidos', () => {
+    expect(accountTypeLabel('CD')).toBe('Certificado de depósito');
+    expect(accountTypeLabel('OUTRO')).toBe('');
   });
 });

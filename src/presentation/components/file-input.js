@@ -14,7 +14,7 @@ export class FileInput {
    *   input: HTMLInputElement,
    *   dropzone: HTMLElement,
    *   fileNameElement: HTMLElement|null,
-   *   onSelect: (file: File) => void
+   *   onSelect: (files: File[]) => void
    * }} options
    */
   constructor({ input, dropzone, fileNameElement = null, onSelect }) {
@@ -91,18 +91,20 @@ export class FileInput {
    * @param {FileList|null} files
    */
   #emit(files) {
-    const file = files?.[0];
+    const selected = Array.from(files ?? []);
 
-    if (!file) {
+    if (selected.length === 0) {
       return;
     }
 
-    this.setFileName(file.name);
+    this.setFileName(
+      selected.length === 1 ? selected[0].name : `${selected.length} arquivos selecionados`,
+    );
 
     // Permite selecionar o mesmo arquivo novamente após um erro.
     this.#input.value = '';
 
-    this.#onSelect(file);
+    this.#onSelect(selected);
   }
 
   /**

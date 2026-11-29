@@ -12,6 +12,8 @@ orçamento acontecem localmente.
 ## Recursos
 
 - Upload por clique ou arrastar/soltar, com validação e mensagens acessíveis.
+- Importação de até 20 extratos por vez, agrupados por conta, com falhas parciais, resumo,
+  remoção de arquivos antes de importar e opção de sessão temporária em memória.
 - Revisão da importação com conta, período, transações, duplicatas e avisos.
 - Período selecionável: mês mais recente, mês anterior, últimos 3 meses, tudo ou intervalo
   personalizado.
@@ -165,7 +167,7 @@ testado diretamente no Node.
 
 ## Limitações atuais
 
-- Um extrato/conta por vez; ainda não há consolidação de múltiplas contas.
+- A importação em lote aceita até 20 arquivos e 50 MB no total por vez.
 - Transferências são identificadas pelo tipo OFX e podem ser reclassificadas manualmente;
   não há conciliação automática entre dois extratos.
 - A detecção de recorrências é heurística e deve ser tratada como sugestão.

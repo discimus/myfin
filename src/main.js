@@ -5,6 +5,7 @@ import { BuildDashboard } from './application/usecases/build-dashboard.js';
 import { ClassifyTransactions } from './application/usecases/classify-transactions.js';
 import { GenerateReports } from './application/usecases/generate-reports.js';
 import { ParseOfxFile } from './application/usecases/parse-ofx-file.js';
+import { PrepareImportBatch } from './application/usecases/prepare-import-batch.js';
 import { ChartBuilder } from './infrastructure/charting/chart-builder.js';
 import { DEMO_FILE } from './infrastructure/demo/demo-ofx.js';
 import { OfxParser } from './infrastructure/parsers/ofx-parser.js';
@@ -33,7 +34,10 @@ async function bootstrap() {
   const ledgerRepository = new IndexedDbLedgerRepository();
   const demoLedgerRepository = new InMemoryLedgerRepository();
   const demoPreferencesRepository = new LocalPreferencesRepository({ storage: null });
+  const temporaryLedgerRepository = new InMemoryLedgerRepository();
+  const temporaryPreferencesRepository = new LocalPreferencesRepository({ storage: null });
   const parseOfxFile = new ParseOfxFile({ parser: new OfxParser(), repository });
+  const prepareImportBatch = new PrepareImportBatch({ parseOfxFile });
   const classifyTransactions = new ClassifyTransactions();
   const buildDashboard = new BuildDashboard({
     generateReports: new GenerateReports({ maxPieSlices: 8 }),
@@ -43,6 +47,7 @@ async function bootstrap() {
     root,
     loader,
     parseOfxFile,
+    prepareImportBatch,
     classifyTransactions,
     buildDashboard,
     preferencesRepository,
@@ -50,6 +55,8 @@ async function bootstrap() {
     ledgerRepository,
     demoLedgerRepository,
     demoPreferencesRepository,
+    temporaryLedgerRepository,
+    temporaryPreferencesRepository,
     chartBuilder,
     demoFile: DEMO_FILE,
   });
@@ -79,6 +86,8 @@ async function bootstrap() {
       ledgerRepository,
       demoLedgerRepository,
       demoPreferencesRepository,
+      temporaryLedgerRepository,
+      temporaryPreferencesRepository,
       themeToggle,
     };
   }

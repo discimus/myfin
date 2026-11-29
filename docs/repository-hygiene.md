@@ -19,6 +19,7 @@ Mapa dos arquivos que **não devem** ser versionados, dos que são **gerados** e
 | `*.log`, `npm-debug.log*` e similares        | Logs que podem conter caminhos, dados e tokens  |
 | `.vscode/`, `.idea/`, `.kiro/`, `.opencode/` | Configuração local de editores, IDEs e agentes  |
 | `.DS_Store`, `Thumbs.db`, `desktop.ini`      | Metadados de sistema operacional                |
+| `*.ofx`, `*.qfx` fora de `tests/fixtures/`   | Extratos reais com dados bancários e pessoais   |
 
 > Se o projeto precisar de configuração compartilhada, versione um exemplo seguro, como
 > `.env.example` ou `.npmrc.example`, sem valores reais.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 async function importDemo(page) {
@@ -672,6 +673,179 @@ test.describe('MyFin', () => {
 
     await page.getByRole('tab', { name: 'Importações' }).click();
     await expect(page.locator('.import-log')).toContainText('Codificação: UTF-8');
+  });
+
+  test('importa um lote agrupado por conta e reporta o resumo', async ({ page }) => {
+    await page.goto('/');
+    await page
+      .locator('#ofx-file')
+      .setInputFiles([
+        'tests/fixtures/extrato.ofx',
+        'tests/fixtures/extrato-fevereiro.ofx',
+        'tests/fixtures/extrato-poupanca.ofx',
+      ]);
+
+    await expect(page.locator('#import-batch')).toBeVisible();
+    await expect(page.locator('#import-batch-summary')).toContainText('3 arquivos prontos');
+    await expect(page.locator('.batch-file')).toHaveCount(3);
+    await expect(page.locator('.batch-group')).toHaveCount(2);
+
+    const checkingGroup = page.locator('.batch-group', { hasText: 'Conta 12345-6' });
+    await expect(checkingGroup).toContainText('2 arquivo(s) serão importados');
+    await expect(checkingGroup.locator('#batch-nickname-0')).toHaveValue('Conta corrente');
+    await expect(page.locator('.batch-group', { hasText: 'Conta 99999-9' })).toContainText(
+      '1 arquivo(s) serão importados',
+    );
+    await expect(
+      page
+        .locator('.batch-group', { hasText: 'Conta 99999-9' })
+        .locator('input[data-batch-nickname]'),
+    ).toHaveValue('Poupança');
+
+    await page.locator('#batch-confirm').click();
+
+    await expect(page.locator('#import-batch')).toBeHidden();
+    await expect(page.locator('#results')).toBeVisible();
+    await expect(page.locator('#snackbar-message')).toContainText('3 extrato(s) importado(s)');
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await expect(page.locator('.account-card')).toHaveCount(2);
+    await expect(page.locator('.account-card', { hasText: 'Conta 12345-6' })).toContainText(
+      '3.180,00',
+    );
+
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    await expect(page.locator('.import-log')).toHaveCount(3);
+    await expect(page.locator('.import-log', { hasText: 'extrato-fevereiro.ofx' })).toContainText(
+      'Concluída',
+    );
+  });
+
+  test('cancelar um lote iniciado no demo mantém o workspace real', async ({ page }) => {
+    await importDemo(page);
+    await expect(page.locator('#demo-banner')).toBeVisible();
+
+    await page
+      .locator('#ofx-file')
+      .setInputFiles(['tests/fixtures/extrato.ofx', 'tests/fixtures/extrato-fevereiro.ofx']);
+    await expect(page.locator('#import-batch')).toBeVisible();
+
+    await page.locator('#batch-cancel').click();
+
+    await expect(page.locator('#import-batch')).toBeHidden();
+    await expect(page.locator('#demo-banner')).toBeHidden();
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#tip')).toBeVisible();
+  });
+
+  test('remove um arquivo do lote antes de importar', async ({ page }) => {
+    await page.goto('/');
+    await page
+      .locator('#ofx-file')
+      .setInputFiles([
+        'tests/fixtures/extrato.ofx',
+        'tests/fixtures/extrato-fevereiro.ofx',
+        'tests/fixtures/extrato-poupanca.ofx',
+      ]);
+
+    await expect(page.locator('#import-batch')).toBeVisible();
+    await page
+      .locator('.batch-file', { hasText: 'extrato-fevereiro.ofx' })
+      .getByRole('button', { name: /Remover/ })
+      .click();
+
+    await expect(page.locator('#import-batch-summary')).toContainText('2 arquivos prontos');
+    await expect(page.locator('.batch-file')).toHaveCount(2);
+    await expect(page.locator('.batch-group', { hasText: 'Conta 12345-6' })).toContainText(
+      '1 arquivo(s) serão importados',
+    );
+    await expect(page.locator('#batch-confirm')).toContainText('Importar 2 extratos');
+
+    await page.locator('#batch-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    await expect(page.locator('.import-log')).toHaveCount(2);
+    await expect(page.locator('.import-log', { hasText: 'extrato-fevereiro.ofx' })).toHaveCount(0);
+  });
+
+  test('importa os arquivos válidos e reporta duplicados e falhas do lote', async ({ page }) => {
+    await page.goto('/');
+    const extrato = readFileSync('tests/fixtures/extrato.ofx');
+    await page.locator('#ofx-file').setInputFiles([
+      { name: 'extrato.ofx', mimeType: 'application/x-ofx', buffer: extrato },
+      { name: 'extrato.ofx', mimeType: 'application/x-ofx', buffer: extrato },
+      {
+        name: 'invalido.ofx',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('arquivo sem estrutura OFX'),
+      },
+    ]);
+
+    await expect(page.locator('#import-batch')).toBeVisible();
+    await expect(page.locator('#import-batch-summary')).toContainText('1 arquivo pronto');
+    await expect(page.locator('#import-batch-summary')).toContainText('1 duplicado');
+    await expect(page.locator('#import-batch-summary')).toContainText('1 com erro');
+    await expect(page.locator('.batch-file', { hasText: 'invalido.ofx' })).toContainText('Erro');
+    await expect(
+      page.locator('.batch-file', { hasText: 'extrato.ofx' }).filter({ hasText: 'Duplicado' }),
+    ).toHaveCount(1);
+
+    await page.locator('#batch-confirm').click();
+    await expect(page.locator('#import-batch')).toBeHidden();
+    await expect(page.locator('#snackbar-message')).toContainText('1 extrato(s) importado(s)');
+
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    await expect(page.locator('.import-log')).toHaveCount(3);
+    await expect(page.locator('.import-log', { hasText: 'Duplicada' })).toHaveCount(1);
+    await expect(page.locator('.import-log', { hasText: 'Falha' })).toHaveCount(1);
+  });
+
+  test('abre o lote em sessão temporária sem gravar no histórico', async ({ page }) => {
+    await page.goto('/');
+    await page
+      .locator('#ofx-file')
+      .setInputFiles(['tests/fixtures/extrato.ofx', 'tests/fixtures/extrato-fevereiro.ofx']);
+
+    await expect(page.locator('#import-batch')).toBeVisible();
+    await page.locator('#batch-remember').uncheck();
+    await expect(page.locator('#batch-note')).toContainText('sessão temporária');
+    await page.locator('#batch-confirm').click();
+
+    await expect(page.locator('#import-batch')).toBeHidden();
+    await expect(page.locator('#demo-banner-title')).toHaveText('Sessão temporária');
+    await expect(page.locator('#demo-chip')).toHaveText('Temporária');
+    await expect(page.locator('#clear-data')).toBeHidden();
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await expect(page.locator('.account-card')).toHaveCount(1);
+
+    await page.reload();
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#tip')).toBeVisible();
+    await expect(page.locator('#demo-banner')).toBeHidden();
+    await expect(page.locator('#clear-data')).toBeVisible();
+  });
+
+  test('revisão de lote não cria overflow horizontal no mobile', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page
+      .locator('#ofx-file')
+      .setInputFiles([
+        'tests/fixtures/extrato.ofx',
+        'tests/fixtures/extrato-fevereiro.ofx',
+        'tests/fixtures/extrato-poupanca.ofx',
+      ]);
+
+    await expect(page.locator('#import-batch')).toBeVisible();
+    await expect(page.locator('.batch-group')).toHaveCount(2);
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+
+    expect(hasOverflow).toBe(false);
   });
 
   test('não cria overflow horizontal no mobile', async ({ page }) => {

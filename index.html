@@ -112,8 +112,8 @@
           />
         </svg>
         <div class="demo-banner__body">
-          <strong class="md-banner__title">Modo demonstração</strong>
-          <p class="md-banner__message">
+          <strong id="demo-banner-title" class="md-banner__title">Modo demonstração</strong>
+          <p id="demo-banner-message" class="md-banner__message">
             Você está explorando dados fictícios. Nada será salvo no seu histórico real e a
             demonstração reinicia ao recarregar a página.
           </p>
@@ -167,8 +167,10 @@
               />
             </svg>
             <div class="file-drop__text">
-              <span class="file-drop__title">Arraste seu arquivo aqui</span>
-              <span class="file-drop__hint">Formatos aceitos: .ofx e .qfx</span>
+              <span class="file-drop__title">Arraste um ou mais arquivos aqui</span>
+              <span class="file-drop__hint"
+                >Até 20 arquivos · 50 MB no total · 20 MB por arquivo</span
+              >
             </div>
           </div>
 
@@ -178,6 +180,7 @@
             type="file"
             accept=".ofx,.qfx,.OFX,.QFX"
             aria-describedby="file-help"
+            multiple
           />
           <label class="md-button md-button--filled" for="ofx-file">
             <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -189,7 +192,7 @@
 
         <div class="file-meta">
           <p id="file-help" class="supporting-text">
-            O arquivo é lido apenas neste navegador. Nada é enviado para a internet.
+            Os arquivos são lidos apenas neste navegador. Nada é enviado para a internet.
           </p>
           <span id="file-name" class="md-chip md-chip--tonal file-name" hidden></span>
         </div>
@@ -1183,6 +1186,73 @@
           </button>
           <button id="review-confirm" class="md-button md-button--filled" type="button">
             Abrir painel
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      id="import-batch"
+      class="md-dialog md-dialog--wide"
+      aria-labelledby="import-batch-title"
+      aria-describedby="import-batch-summary"
+    >
+      <div class="md-dialog__content">
+        <div class="md-dialog__header md-dialog__header--row">
+          <div>
+            <h2 id="import-batch-title">Importar extratos</h2>
+            <p id="import-batch-summary" class="supporting-text" aria-live="polite"></p>
+          </div>
+          <button
+            id="batch-close"
+            class="md-icon-button md-dialog__close"
+            type="button"
+            aria-label="Fechar revisão do lote"
+            title="Fechar"
+          >
+            <svg class="md-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div id="batch-files" class="batch-files"></div>
+        <div id="batch-groups" class="batch-groups"></div>
+
+        <div id="batch-progress" class="batch-progress" hidden>
+          <div
+            class="md-linear-progress md-linear-progress--determinate"
+            role="progressbar"
+            aria-label="Importando extratos"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <span id="batch-progress-bar"></span>
+          </div>
+          <p id="batch-progress-text" class="supporting-text" aria-live="polite"></p>
+        </div>
+
+        <div class="batch-options">
+          <label class="md-checkbox">
+            <input id="batch-remember" type="checkbox" checked />
+            <span>Salvar estas importações no histórico</span>
+          </label>
+          <label class="md-checkbox">
+            <input id="batch-save-raw" type="checkbox" />
+            <span>Guardar também os arquivos OFX originais</span>
+          </label>
+        </div>
+        <p id="batch-note" class="supporting-text"></p>
+
+        <div class="md-dialog__actions">
+          <button id="batch-cancel" class="md-button md-button--text" type="button">
+            Cancelar
+          </button>
+          <button id="batch-confirm" class="md-button md-button--filled" type="button">
+            Importar extratos
           </button>
         </div>
       </div>

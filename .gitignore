@@ -129,3 +129,12 @@ desktop.ini
 # Mantenha exemplos de configuração versionáveis, sem valores reais.
 !.env.example
 !.env.*.example
+
+# -----------------------------------------------------------------------------
+# Extratos financeiros
+# -----------------------------------------------------------------------------
+# Extratos reais não entram no repositório. Apenas fixtures sintéticos de teste.
+*.ofx
+*.qfx
+!tests/fixtures/*.ofx
+!tests/fixtures/*.qfx
