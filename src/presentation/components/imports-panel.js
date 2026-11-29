@@ -172,6 +172,10 @@ export class ImportsPanel {
       numbers.append(createNumber(`${formatInteger(entry.durationMs)} ms`));
     }
 
+    if (entry.charset) {
+      numbers.append(createNumber(`Codificação: ${charsetLabel(entry.charset)}`));
+    }
+
     row.append(top, subtitle, numbers);
 
     if (entry.message) {
@@ -351,6 +355,23 @@ function formatDateTime(value) {
     dateStyle: 'short',
     timeStyle: 'short',
   }).format(date);
+}
+
+/**
+ * @param {string} charset
+ * @returns {string}
+ */
+function charsetLabel(charset) {
+  const labels = {
+    'utf-8': 'UTF-8',
+    'windows-1252': 'Windows-1252',
+    'iso-8859-1': 'ISO-8859-1',
+    'us-ascii': 'US-ASCII',
+    'utf-16le': 'UTF-16 LE',
+    'utf-16be': 'UTF-16 BE',
+  };
+
+  return labels[charset] ?? charset;
 }
 
 /**

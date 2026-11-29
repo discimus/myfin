@@ -1,7 +1,7 @@
 import { ParseError } from '../../core/errors.js';
 import { StatementParser } from '../../core/ports/parser.js';
 import { normalizeCurrency, parseDecimal } from '../../core/utils/number.js';
-import { decodeOfxBuffer } from './ofx-encoding.js';
+import { decodeOfxBytes } from './ofx-encoding.js';
 import { parseOfxDate } from './ofx-date.js';
 
 const STMTTRN_PATTERN =
@@ -28,7 +28,8 @@ export class OfxParser extends StatementParser {
    * @returns {Promise<import('../../core/ports/parser.js').ParsedStatement>}
    */
   async parse(content) {
-    const text = typeof content === 'string' ? content : decodeOfxBuffer(content);
+    const decoded = typeof content === 'string' ? null : decodeOfxBytes(content);
+    const text = decoded?.text ?? content;
 
     if (!text.trim()) {
       throw new ParseError('O conteúdo do arquivo OFX está vazio.');
@@ -86,6 +87,10 @@ export class OfxParser extends StatementParser {
       ledgerDate: ledger?.date ?? null,
       metadata: {
         ofxHeader: this.#parseHeader(text),
+        charset: decoded?.charset ?? null,
+        declaredCharset: decoded?.declaredCharset ?? null,
+        charsetSource: decoded?.charsetSource ?? null,
+        charsetFallback: decoded?.charsetFallback ?? false,
       },
     };
   }

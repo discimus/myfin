@@ -28,6 +28,7 @@ export class ImportReviewDialog {
    *     duplicates: HTMLElement,
    *     historyDuplicates: HTMLElement,
    *     ledger: HTMLElement,
+   *     charset: HTMLElement,
    *     duplicate: HTMLElement,
    *     duplicateMessage: HTMLElement,
    *     openImports: HTMLButtonElement,
@@ -149,6 +150,7 @@ export class ImportReviewDialog {
             result.ledgerDate,
           )}`
         : 'Não informado pelo extrato';
+    this.#elements.charset.textContent = formatCharset(result.metadata);
     this.#elements.remember.checked = true;
     this.#elements.saveRaw.checked = false;
     this.#elements.registerYes.checked = true;
@@ -440,6 +442,47 @@ export class ImportReviewDialog {
     this.#dialog.removeEventListener('cancel', this.#handleNativeCancel);
     this.#dialog.removeEventListener('click', this.#handleBackdropClick);
   }
+}
+
+/**
+ * @param {{
+ *   charset?: string|null,
+ *   declaredCharset?: string|null,
+ *   charsetSource?: string|null,
+ *   charsetFallback?: boolean
+ * }|null|undefined} metadata
+ * @returns {string}
+ */
+function formatCharset(metadata) {
+  if (!metadata?.charset) {
+    return 'Não informada';
+  }
+
+  const label = charsetLabel(metadata.charset);
+  const source = metadata.charsetSource ? ` · ${metadata.charsetSource}` : '';
+
+  if (metadata.charsetFallback && metadata.declaredCharset) {
+    return `${label} · corrigido (declarado: ${metadata.declaredCharset})`;
+  }
+
+  return `${label}${source}`;
+}
+
+/**
+ * @param {string} charset
+ * @returns {string}
+ */
+function charsetLabel(charset) {
+  const labels = {
+    'utf-8': 'UTF-8',
+    'windows-1252': 'Windows-1252',
+    'iso-8859-1': 'ISO-8859-1',
+    'us-ascii': 'US-ASCII',
+    'utf-16le': 'UTF-16 LE',
+    'utf-16be': 'UTF-16 BE',
+  };
+
+  return labels[charset] ?? charset;
 }
 
 /**

@@ -450,6 +450,7 @@ export class MainView {
         duplicates: this.#get('#review-duplicates'),
         historyDuplicates: this.#get('#review-history-duplicates'),
         ledger: this.#get('#review-ledger'),
+        charset: this.#get('#review-charset'),
         duplicate: this.#get('#review-duplicate'),
         duplicateMessage: this.#get('#review-duplicate-message'),
         openImports: this.#get('#review-open-imports'),
@@ -1016,6 +1017,8 @@ export class MainView {
         rawFileStored: Boolean(saveRawFile && result.rawContent),
         rawFileBlob: saveRawFile ? toStorableContent(result.rawContent) : null,
         rawFileSize: saveRawFile ? (result.fileSize ?? null) : null,
+        charset: result.metadata?.charset ?? null,
+        declaredCharset: result.metadata?.declaredCharset ?? null,
         source,
       };
       const records = result.transactions.map((transaction, index) => ({
@@ -1318,6 +1321,9 @@ export class MainView {
       periodFrom: dates[0] ?? null,
       periodTo: dates[dates.length - 1] ?? null,
       durationMs: this.#parseDurationMs,
+      charset: result?.metadata?.charset ?? null,
+      declaredCharset: result?.metadata?.declaredCharset ?? null,
+      charsetFallback: result?.metadata?.charsetFallback ?? false,
       source: source ?? (result ? 'ofx' : 'file'),
       message,
       code,

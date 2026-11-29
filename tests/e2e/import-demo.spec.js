@@ -655,6 +655,25 @@ test.describe('MyFin', () => {
     await expect(page.locator('.import-log')).toHaveCount(2);
   });
 
+  test('corrige charset declarado incorretamente no cabeçalho', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato-utf8-header-1252.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await expect(page.locator('#review-charset')).toContainText('UTF-8');
+    await expect(page.locator('#review-charset')).toContainText('corrigido');
+    await expect(page.locator('#review-charset')).toContainText('1252');
+
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await expect(page.locator('#transactions-body')).toContainText('Ação & Coração');
+    await expect(page.locator('#transactions-body')).not.toContainText('Ã');
+
+    await page.getByRole('tab', { name: 'Importações' }).click();
+    await expect(page.locator('.import-log')).toContainText('Codificação: UTF-8');
+  });
+
   test('não cria overflow horizontal no mobile', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await importDemo(page);

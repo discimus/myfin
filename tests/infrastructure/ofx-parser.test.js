@@ -19,6 +19,12 @@ describe('OfxParser', () => {
     const result = await parser.parse(bytes);
 
     expect(result.records[0].description).toBe('Salário & bônus');
+    expect(result.metadata).toMatchObject({
+      charset: 'windows-1252',
+      declaredCharset: '1252',
+      charsetSource: 'CHARSET',
+      charsetFallback: false,
+    });
   });
 
   it('lê o saldo contábil (LEDGERBAL) e a data de referência', async () => {

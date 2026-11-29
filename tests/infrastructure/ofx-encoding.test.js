@@ -1,4 +1,4 @@
-import { decodeOfxBuffer } from '../../src/infrastructure/parsers/ofx-encoding.js';
+import { decodeOfxBuffer, decodeOfxBytes } from '../../src/infrastructure/parsers/ofx-encoding.js';
 
 const SGML_HEADER = `OFXHEADER:100
 DATA:OFXSGML
@@ -66,6 +66,55 @@ describe('decodeOfxBuffer', () => {
 
     expect(decodeOfxBuffer(view)).toContain('Teste');
     expect(decodeOfxBuffer(view.buffer)).toContain('Teste');
+  });
+
+  it('corrige arquivo UTF-8 declarado como 1252', () => {
+    const content = `${SGML_HEADER}<OFX><MEMO>Ação coração</MEMO></OFX>`;
+    const decoded = decodeOfxBytes(utf8(content));
+
+    expect(decoded.text).toContain('Ação coração');
+    expect(decoded).toMatchObject({
+      charset: 'utf-8',
+      declaredCharset: '1252',
+      charsetSource: 'CHARSET',
+      charsetFallback: true,
+    });
+  });
+
+  it('recorre a Windows-1252 quando UTF-8 está declarado mas os bytes não são UTF-8', () => {
+    const content = `${SGML_HEADER.replace('CHARSET:1252', 'CHARSET:UTF-8')}<OFX><MEMO>Ação</MEMO></OFX>`;
+    const decoded = decodeOfxBytes(latin1(content));
+
+    expect(decoded.text).toContain('Ação');
+    expect(decoded).toMatchObject({
+      charset: 'windows-1252',
+      declaredCharset: 'UTF-8',
+      charsetSource: 'CHARSET',
+      charsetFallback: true,
+    });
+  });
+
+  it('trata USASCII como declaração fraca e valida os bytes', () => {
+    const header = SGML_HEADER.replace('CHARSET:1252\n', '');
+    const content = `${header}<OFX><MEMO>Ação</MEMO></OFX>`;
+    const decoded = decodeOfxBytes(utf8(content));
+
+    expect(decoded.text).toContain('Ação');
+    expect(decoded).toMatchObject({
+      charset: 'utf-8',
+      declaredCharset: 'USASCII',
+      charsetSource: 'ENCODING',
+      charsetFallback: true,
+    });
+  });
+
+  it('detecta UTF-16 pelo BOM', () => {
+    const bytes = Buffer.from('\ufeff<OFX><MEMO>Teste</MEMO></OFX>', 'utf16le');
+    const decoded = decodeOfxBytes(bytes);
+
+    expect(decoded.text).toContain('Teste');
+    expect(decoded.charset).toBe('utf-16le');
+    expect(decoded.charsetSource).toBe('BOM');
   });
 
   it('rejeita conteúdo que não seja binário', () => {
