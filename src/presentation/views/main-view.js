@@ -1,8 +1,19 @@
 import { AppError } from '../../core/errors.js';
+import { Account } from '../../core/domain/account.js';
+import {
+  BalanceSnapshot,
+  calculateBalanceAt,
+  reconcileLedgerBalance,
+} from '../../core/domain/balance-snapshot.js';
 import { normalizeText } from '../../core/domain/category.js';
 import { recordMerchantCategory } from '../../core/domain/merchant-memory.js';
-import { formatDate } from '../../core/utils/date.js';
+import { Transaction } from '../../core/domain/transaction.js';
+import { toIsoDate } from '../../core/utils/date.js';
 import { formatInteger } from '../../core/utils/number.js';
+import { AccountDialog } from '../components/account-dialog.js';
+import { AccountsPanel } from '../components/accounts-panel.js';
+import { ConfirmDialog } from '../components/confirm-dialog.js';
+import { createOption } from '../dom.js';
 import { FileInput } from '../components/file-input.js';
 import { ImportReviewDialog } from '../components/import-review-dialog.js';
 import { InsightsPanel } from '../components/insights-panel.js';
@@ -16,6 +27,8 @@ import { DashboardPresenter } from '../presenters/dashboard-presenter.js';
 import { readChartTheme } from '../theme.js';
 import { downloadTransactionsCsv } from '../utils/csv.js';
 
+const SELECTED_ACCOUNT_KEY = 'myfin:selected-account';
+
 /**
  * View principal: orquestra importação, período, painéis, categorias,
  * orçamento, persistência local e acessibilidade.
@@ -28,6 +41,7 @@ export class MainView {
   #buildDashboard;
   #preferencesRepository;
   #sessionRepository;
+  #ledgerRepository;
   #chartBuilder;
   #demoFile;
   #elements;
@@ -36,6 +50,9 @@ export class MainView {
   #tabs;
   #dashboardPresenter;
   #transactionsPanel;
+  #accountsPanel;
+  #accountDialog;
+  #confirmDialog;
   #overviewInsights;
   #insightsPanel;
   #budgetPanel;
@@ -44,6 +61,13 @@ export class MainView {
   #snackbar;
   #processing = false;
   #account = null;
+  #accounts = [];
+  #imports = [];
+  #importTransactions = [];
+  #snapshots = [];
+  #selectedAccountId = 'all';
+  #preferredAccountId = null;
+  #ledgerAvailable = true;
   #rawTransactions = [];
   #classifiedTransactions = [];
   #dashboard = null;
@@ -59,6 +83,7 @@ export class MainView {
    *   buildDashboard: import('../../application/usecases/build-dashboard.js').BuildDashboard,
    *   preferencesRepository: import('../../core/ports/preferences-repository.js').PreferencesRepository,
    *   sessionRepository: import('../../core/ports/session-repository.js').SessionRepository,
+   *   ledgerRepository: import('../../core/ports/ledger-repository.js').LedgerRepository,
    *   chartBuilder: import('../../infrastructure/charting/chart-builder.js').ChartBuilder,
    *   demoFile: { name: string, text: () => Promise<string> }
    * }} options
@@ -71,6 +96,7 @@ export class MainView {
     buildDashboard,
     preferencesRepository,
     sessionRepository,
+    ledgerRepository,
     chartBuilder,
     demoFile,
   }) {
@@ -85,6 +111,7 @@ export class MainView {
     this.#buildDashboard = buildDashboard;
     this.#preferencesRepository = preferencesRepository;
     this.#sessionRepository = sessionRepository;
+    this.#ledgerRepository = ledgerRepository;
     this.#chartBuilder = chartBuilder;
     this.#demoFile = demoFile;
     this.#chartBuilder.setTheme(readChartTheme());
@@ -141,6 +168,11 @@ export class MainView {
       note: this.#elements.budgetNote,
       onBudgetChange: (categoryId, value) => this.#handleBudgetChange(categoryId, value),
     });
+    this.#accountsPanel = new AccountsPanel({
+      elements: this.#elements.accounts,
+      onAction: (action, accountId) => this.#handleAccountAction(action, accountId),
+      onImportAction: (action, importId) => this.#handleImportAction(action, importId),
+    });
     this.#transactionDialog = new TransactionDetailDialog({
       dialog: this.#elements.transactionDialog,
       elements: this.#elements.transactionDialogElements,
@@ -153,6 +185,15 @@ export class MainView {
       elements: this.#elements.importReviewElements,
       onConfirm: (input) => this.#handleImportConfirm(input),
       onCancel: () => this.#handleImportCancel(),
+    });
+    this.#accountDialog = new AccountDialog({
+      dialog: this.#elements.accountDialog,
+      elements: this.#elements.accountDialogElements,
+      onSave: (input) => this.#handleAccountSave(input),
+    });
+    this.#confirmDialog = new ConfirmDialog({
+      dialog: this.#elements.ledgerConfirmDialog,
+      elements: this.#elements.ledgerConfirmElements,
     });
     this.#snackbar = new Snackbar({
       element: this.#elements.snackbar,
@@ -170,6 +211,8 @@ export class MainView {
 
     this.#elements.demoButton.addEventListener('click', this.#handleDemo);
     this.#elements.overviewSeeInsights.addEventListener('click', this.#handleOverviewSeeInsights);
+    this.#elements.accountSelect.addEventListener('change', this.#handleAccountSelect);
+    this.#elements.manageAccounts.addEventListener('click', this.#handleManageAccounts);
     this.#elements.clearData.addEventListener('click', this.#openClearDialog);
     this.#elements.clearDataCancel.addEventListener('click', this.#closeClearDialog);
     this.#elements.clearDataConfirm.addEventListener('click', this.#handleClearConfirm);
@@ -177,24 +220,32 @@ export class MainView {
   }
 
   /**
-   * Carrega a última sessão salva, sem abrir o diálogo de revisão.
+   * Carrega o ledger local e, se necessário, migra a sessão única antiga.
    * @returns {Promise<boolean>}
    */
   async restoreSession() {
     try {
-      const session = await this.#sessionRepository.load();
+      await this.#loadLedger();
 
-      if (!session) {
+      if (this.#accounts.length === 0) {
+        await this.#migrateLegacySession();
+      }
+
+      if (this.#accounts.length === 0) {
         return false;
       }
 
-      this.#activateTransactions({
-        account: session.account,
-        transactions: session.transactions,
-        resetFilters: true,
-      });
-      this.#activeFileName = `Sessão de ${formatDate(session.savedAt)}`;
+      const stored = readSelectedAccount();
+      const validSelection =
+        stored === 'all' && this.#canAggregateAccounts()
+          ? 'all'
+          : this.#accounts.some((account) => account.id === stored)
+            ? stored
+            : this.#defaultAccountSelection();
+      this.#selectedAccountId = validSelection;
+      this.#activeFileName = 'Histórico local';
       this.#fileInput.setFileName(this.#activeFileName);
+      this.#activateLedger({ resetFilters: true });
 
       return true;
     } catch (error) {
@@ -253,11 +304,14 @@ export class MainView {
       periodTo: this.#get('#period-to'),
       periodApply: this.#get('#period-apply'),
       periodCaption: this.#get('#period-caption'),
+      accountSelect: this.#get('#account-select'),
+      manageAccounts: this.#get('#manage-accounts'),
       tabsNav: this.#get('#results-tabs'),
       panels: {
         overview: this.#get('#panel-overview'),
         transactions: this.#get('#panel-transactions'),
         insights: this.#get('#panel-insights'),
+        accounts: this.#get('#panel-accounts'),
         budget: this.#get('#panel-budget'),
       },
       accountInfo: this.#get('#account-info'),
@@ -318,14 +372,43 @@ export class MainView {
       budgetSummary: this.#get('#budget-summary'),
       budgetList: this.#get('#budget-list'),
       budgetNote: this.#get('#budget-note'),
+      accounts: {
+        summary: this.#get('#accounts-summary'),
+        list: this.#get('#accounts-list'),
+        empty: this.#get('#accounts-empty'),
+        imports: this.#get('#imports-list'),
+        importsEmpty: this.#get('#imports-empty'),
+        newAccount: this.#get('#new-account'),
+      },
       importReviewDialog: this.#get('#import-review'),
       importReviewElements: {
         account: this.#get('#review-account'),
         period: this.#get('#review-period'),
         count: this.#get('#review-count'),
         duplicates: this.#get('#review-duplicates'),
+        historyDuplicates: this.#get('#review-history-duplicates'),
+        ledger: this.#get('#review-ledger'),
         warnings: this.#get('#review-warnings'),
+        accountSelect: this.#get('#review-account-select'),
+        accountNote: this.#get('#review-account-note'),
+        accountDecision: this.#get('#review-account-decision'),
+        registerYes: this.#get('#review-register-yes'),
+        registerNo: this.#get('#review-register-no'),
+        newAccount: this.#get('#review-new-account'),
+        nickname: this.#get('#review-nickname'),
+        bank: this.#get('#review-bank'),
+        branch: this.#get('#review-branch'),
+        accountNumber: this.#get('#review-account-number'),
+        currency: this.#get('#review-currency'),
+        openingFields: this.#get('#review-opening-fields'),
+        openingBalance: this.#get('#review-opening-balance'),
+        openingDate: this.#get('#review-opening-date'),
+        balanceHint: this.#get('#review-balance-hint'),
         remember: this.#get('#review-remember'),
+        rememberRow: this.#get('#review-remember-row'),
+        saveRaw: this.#get('#review-save-raw'),
+        saveRawRow: this.#get('#review-save-raw-row'),
+        persistenceNote: this.#get('#review-persistence-note'),
         confirm: this.#get('#review-confirm'),
         cancel: this.#get('#review-cancel'),
         close: this.#get('#review-close'),
@@ -337,6 +420,7 @@ export class MainView {
         amount: this.#get('#detail-amount'),
         date: this.#get('#detail-date'),
         type: this.#get('#detail-type'),
+        account: this.#get('#detail-account'),
         category: this.#get('#transaction-category'),
         classificationHint: this.#get('#transaction-classification'),
         excluded: this.#get('#transaction-excluded'),
@@ -354,6 +438,31 @@ export class MainView {
       clearDataDialog: this.#get('#clear-data-dialog'),
       clearDataCancel: this.#get('#clear-data-cancel'),
       clearDataConfirm: this.#get('#clear-data-confirm'),
+      accountDialog: this.#get('#account-dialog'),
+      accountDialogElements: {
+        title: this.#get('#account-dialog-title'),
+        description: this.#get('#account-dialog-description'),
+        nickname: this.#get('#account-nickname'),
+        currency: this.#get('#account-currency'),
+        bank: this.#get('#account-bank'),
+        branch: this.#get('#account-branch'),
+        accountNumber: this.#get('#account-number'),
+        balanceSection: this.#get('#account-balance-section'),
+        balanceLabel: this.#get('#account-balance-label'),
+        balance: this.#get('#account-balance'),
+        balanceDate: this.#get('#account-balance-date'),
+        balanceHint: this.#get('#account-balance-hint'),
+        save: this.#get('#account-save'),
+        cancel: this.#get('#account-cancel'),
+        close: this.#get('#account-dialog-close'),
+      },
+      ledgerConfirmDialog: this.#get('#ledger-confirm-dialog'),
+      ledgerConfirmElements: {
+        title: this.#get('#ledger-confirm-title'),
+        message: this.#get('#ledger-confirm-message'),
+        cancel: this.#get('#ledger-confirm-cancel'),
+        accept: this.#get('#ledger-confirm-accept'),
+      },
       snackbar: this.#get('#snackbar'),
       snackbarMessage: this.#get('#snackbar-message'),
       snackbarAction: this.#get('#snackbar-action'),
@@ -382,9 +491,29 @@ export class MainView {
 
     try {
       const result = await this.#parseOfxFile.execute(file);
+      await this.#loadLedger();
+      const preferred = this.#preferredAccountId
+        ? this.#accountById(this.#preferredAccountId)
+        : null;
+      const matchedAccount = preferred ?? this.#findAccountForBank(result.account);
 
       if (skipReview) {
-        const activated = await this.#handleImportConfirm({ result, remember: false });
+        const activated = await this.#handleImportConfirm({
+          result,
+          remember: true,
+          accountId: matchedAccount?.id ?? null,
+          newAccount: {
+            nickname: matchedAccount?.nickname ?? result.account.name,
+            bankCode: result.account.bankCode,
+            branch: result.account.branch,
+            accountNumber: result.account.accountNumber,
+            currency: result.account.currency,
+            accountType: result.account.accountType,
+          },
+          openingBalance: null,
+          openingDate: null,
+          saveRawFile: false,
+        });
 
         if (activated && result.warnings.length > 0) {
           this.#snackbar.show(
@@ -398,7 +527,30 @@ export class MainView {
         return;
       }
 
-      this.#importReview.open(result);
+      const historyDuplicates = this.#countHistoryDuplicates(
+        matchedAccount?.id ?? null,
+        result.transactions,
+      );
+      const historyDuplicatesByAccount = Object.fromEntries(
+        this.#accounts.map((account) => [
+          account.id,
+          this.#countHistoryDuplicates(account.id, result.transactions),
+        ]),
+      );
+      const duplicateImport = this.#imports.find(
+        (record) =>
+          result.fileHash &&
+          record.fileHash === result.fileHash &&
+          (!matchedAccount || record.accountId === matchedAccount.id),
+      );
+      this.#importReview.open({
+        result,
+        accounts: this.#accountSummaries(),
+        matchedAccount,
+        historyDuplicates,
+        historyDuplicatesByAccount,
+        duplicateImport,
+      });
     } catch (error) {
       if (!(error instanceof AppError)) {
         console.error(error);
@@ -416,22 +568,170 @@ export class MainView {
 
       this.#pendingFileName = '';
     } finally {
+      this.#preferredAccountId = null;
       this.#processing = false;
       this.#setBusy(false);
     }
   }
 
-  #handleImportConfirm = async ({ result, remember }) => {
+  #handleImportConfirm = async ({
+    result,
+    remember,
+    accountId = null,
+    newAccount = null,
+    openingBalance = null,
+    openingDate = null,
+    saveRawFile = false,
+  }) => {
     try {
-      this.#activateTransactions({
-        account: result.account,
-        transactions: result.transactions,
-        resetFilters: true,
+      if (!remember || !this.#ledgerAvailable) {
+        const account = accountId
+          ? this.#accountById(accountId)
+          : Account.fromBankAccount(result.account, { nickname: newAccount?.nickname });
+        this.#activateTransactions({
+          account,
+          transactions: result.transactions,
+          resetFilters: true,
+        });
+        this.#elements.accountSelect.replaceChildren(
+          createOption('all', `${account.nickname || account.displayLabel} · temporária`),
+        );
+        this.#elements.accountSelect.disabled = true;
+        this.#activeFileName = result.fileName ?? this.#pendingFileName;
+        this.#fileInput.setFileName(this.#activeFileName);
+        this.#pendingFileName = '';
+
+        if (!this.#ledgerAvailable) {
+          this.#snackbar.show(
+            'Importação aberta apenas nesta sessão: o armazenamento local não está disponível.',
+            { duration: 8000 },
+          );
+        } else {
+          this.#snackbar.show('Importação aberta apenas nesta sessão; nada foi salvo.', {
+            duration: 7000,
+          });
+        }
+
+        this.#announce('Importação aberta sem salvar no histórico.');
+        this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+        return true;
+      }
+
+      await this.#loadLedger();
+      const account = this.#resolveImportAccount({
+        result,
+        accountId,
+        newAccount,
       });
-      this.#activeFileName = this.#pendingFileName;
+      const importId = `imp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const existingSnapshots = this.#snapshots.filter(
+        (snapshot) => snapshot.accountId === account.id,
+      );
+      const existingTransactions = this.#buildTimeline(account.id);
+      const snapshots = [];
+
+      if (openingBalance !== null && openingDate) {
+        snapshots.push(
+          new BalanceSnapshot({
+            accountId: account.id,
+            date: openingDate,
+            amount: openingBalance,
+            source: 'manual',
+          }),
+        );
+      }
+
+      if (Number.isFinite(result.ledgerBalance) && result.ledgerDate) {
+        snapshots.push(
+          new BalanceSnapshot({
+            accountId: account.id,
+            date: result.ledgerDate,
+            amount: result.ledgerBalance,
+            source: 'ofx-ledger',
+            importId,
+          }),
+        );
+      }
+
+      const knownFitids = new Set(
+        existingTransactions.map((transaction) => transaction.id).filter(Boolean),
+      );
+      const incomingTransactions = result.transactions
+        .filter((transaction) => !transaction.id || !knownFitids.has(transaction.id))
+        .map(
+          (transaction) =>
+            new Transaction({
+              ...transaction.toJSON(),
+              accountId: account.id,
+              accountLabel: account.nickname || account.displayLabel,
+            }),
+        );
+      const reconciliation =
+        Number.isFinite(result.ledgerBalance) && result.ledgerDate
+          ? reconcileLedgerBalance({
+              snapshots: [
+                ...existingSnapshots,
+                ...snapshots.filter((snapshot) => snapshot.source === 'manual'),
+              ],
+              transactions: [...existingTransactions, ...incomingTransactions],
+              ledgerBalance: result.ledgerBalance,
+              ledgerDate: result.ledgerDate,
+            })
+          : null;
+
+      const dates = result.transactions.map((transaction) => transaction.isoDate).sort();
+      const importRecord = {
+        id: importId,
+        accountId: account.id,
+        fileName: result.fileName ?? this.#pendingFileName,
+        fileHash: result.fileHash ?? null,
+        fileSize: result.fileSize ?? null,
+        importedAt: new Date().toISOString(),
+        periodFrom: dates[0] ?? null,
+        periodTo: dates[dates.length - 1] ?? null,
+        transactionCount: result.transactions.length,
+        duplicateCount: result.duplicates ?? 0,
+        historyDuplicateCount: this.#countHistoryDuplicates(account.id, result.transactions),
+        ledgerBalance: result.ledgerBalance ?? null,
+        ledgerDate: result.ledgerDate ? toIsoDate(result.ledgerDate) : null,
+        reconciliationDelta: reconciliation?.delta ?? null,
+        currency: account.currency,
+        rawFileStored: Boolean(saveRawFile && result.rawContent),
+        rawFileBlob: saveRawFile ? toStorableContent(result.rawContent) : null,
+        rawFileSize: saveRawFile ? (result.fileSize ?? null) : null,
+        source: 'ofx',
+      };
+      const records = result.transactions.map((transaction, index) => ({
+        id: `${importId}:${index}`,
+        importId,
+        accountId: account.id,
+        fitid: transaction.id,
+        postedAt: transaction.postedAt.toISOString(),
+        amount: transaction.amount,
+        description: transaction.description,
+        type: transaction.type,
+        sequence: index,
+      }));
+
+      await this.#ledgerRepository.saveImport({
+        account: account.toJSON(),
+        importRecord,
+        transactions: records,
+        snapshots: snapshots.map((snapshot) => snapshot.toJSON()),
+      });
+      await this.#loadLedger();
+      this.#selectedAccountId = account.id;
+      writeSelectedAccount(this.#selectedAccountId);
+      this.#activeFileName = importRecord.fileName;
       this.#fileInput.setFileName(this.#activeFileName);
       this.#pendingFileName = '';
-      await this.#persistSession(remember, result);
+      this.#activateLedger({ resetFilters: true });
+      this.#snackbar.show('Importação salva no histórico.', {
+        actionLabel: 'Ver contas',
+        onAction: () => this.#tabs.setActive('accounts'),
+        duration: 7000,
+      });
       this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
       return true;
@@ -446,6 +746,7 @@ export class MainView {
   #handleImportCancel = () => {
     this.#announce('Importação cancelada.');
     this.#pendingFileName = '';
+    this.#preferredAccountId = null;
 
     if (!this.#dashboard) {
       this.#fileInput.reset();
@@ -456,8 +757,62 @@ export class MainView {
   };
 
   /**
+   * Ativa a linha do tempo da conta selecionada (ou de todas as contas).
+   *
+   * @param {{ resetFilters?: boolean, preserveTab?: boolean }} [options]
+   * @returns {boolean}
+   */
+  #activateLedger({ resetFilters = true, preserveTab = false } = {}) {
+    const timeline = this.#buildTimeline();
+    this.#syncAccountSelector();
+    this.#renderAccounts();
+
+    if (timeline.length === 0) {
+      this.#account = this.#displayAccount();
+      this.#rawTransactions = [];
+      this.#classifiedTransactions = [];
+      this.#dashboard = null;
+      this.#periodSelector.clear();
+      this.#dashboardPresenter.reset();
+      this.#elements.results.hidden = false;
+      this.#elements.tip.hidden = true;
+      this.#clearAlert();
+      this.#elements.accountInfo.textContent = this.#account.displayLabel;
+      this.#transactionsPanel.setData({ transactions: [] });
+      this.#tabs.setActive('accounts', { emit: false });
+      this.#announce('Nenhuma transação no histórico para esta conta.');
+
+      return false;
+    }
+
+    this.#account = this.#displayAccount();
+    this.#rawTransactions = timeline;
+    this.#reclassify();
+    const period = this.#periodSelector.setTransactions(this.#rawTransactions);
+
+    if (!period) {
+      return false;
+    }
+
+    this.#elements.results.hidden = false;
+    this.#elements.tip.hidden = true;
+    this.#clearAlert();
+
+    if (!preserveTab) {
+      this.#tabs.setActive('overview', { emit: false });
+    }
+
+    this.#rebuild(period, { resetFilters });
+    this.#announce(`${formatInteger(timeline.length)} transações · ${this.#account.displayLabel}.`);
+
+    return true;
+  }
+
+  /**
+   * Mantém o modo transitório (importação não salva) sem tocar no ledger.
+   *
    * @param {{
-   *   account: import('../../core/domain/bank-account.js').BankAccount,
+   *   account: import('../../core/domain/bank-account.js').BankAccount|Object,
    *   transactions: import('../../core/domain/transaction.js').Transaction[],
    *   resetFilters: boolean
    * }} input
@@ -466,7 +821,6 @@ export class MainView {
     this.#account = account;
     this.#rawTransactions = transactions;
     this.#reclassify();
-
     const period = this.#periodSelector.setTransactions(this.#rawTransactions);
 
     if (!period) {
@@ -491,6 +845,519 @@ export class MainView {
       merchantMemory: this.#preferencesRepository.getMerchantMemory(),
     });
   }
+
+  async #loadLedger() {
+    try {
+      const data = await this.#ledgerRepository.load();
+      this.#accounts = data.accounts.map((record) => new Account(record));
+      this.#imports = data.imports;
+      this.#importTransactions = data.importTransactions;
+      this.#snapshots = data.snapshots.map((record) => new BalanceSnapshot(record));
+      this.#ledgerAvailable = true;
+    } catch (error) {
+      this.#ledgerAvailable = false;
+      this.#accounts = [];
+      this.#imports = [];
+      this.#importTransactions = [];
+      this.#snapshots = [];
+      console.warn('Armazenamento local indisponível; usando memória.', error);
+    }
+
+    if (
+      this.#selectedAccountId !== 'all' &&
+      !this.#accounts.some((account) => account.id === this.#selectedAccountId)
+    ) {
+      this.#selectedAccountId = this.#defaultAccountSelection();
+    }
+
+    if (this.#selectedAccountId === 'all' && !this.#canAggregateAccounts()) {
+      this.#selectedAccountId = this.#defaultAccountSelection();
+    }
+  }
+
+  async #migrateLegacySession() {
+    let legacy;
+
+    try {
+      legacy = await this.#sessionRepository.load();
+    } catch {
+      return;
+    }
+
+    if (!legacy || legacy.transactions.length === 0) {
+      return;
+    }
+
+    const account = Account.fromBankAccount(legacy.account, {
+      nickname: legacy.account.name || 'Conta importada',
+    });
+    const importId = `legacy-${legacy.savedAt}`;
+    const dates = legacy.transactions.map((transaction) => transaction.isoDate).sort();
+    const records = legacy.transactions.map((transaction, index) => ({
+      id: `${importId}:${index}`,
+      importId,
+      accountId: account.id,
+      fitid: transaction.id,
+      postedAt: transaction.postedAt.toISOString(),
+      amount: transaction.amount,
+      description: transaction.description,
+      type: transaction.type,
+      sequence: index,
+    }));
+
+    await this.#ledgerRepository.saveImport({
+      account: account.toJSON(),
+      importRecord: {
+        id: importId,
+        accountId: account.id,
+        fileName: 'Sessão anterior',
+        fileHash: null,
+        fileSize: null,
+        importedAt: legacy.savedAt,
+        periodFrom: dates[0] ?? null,
+        periodTo: dates[dates.length - 1] ?? null,
+        transactionCount: legacy.transactions.length,
+        duplicateCount: 0,
+        historyDuplicateCount: 0,
+        ledgerBalance: null,
+        ledgerDate: null,
+        reconciliationDelta: null,
+        currency: account.currency,
+        rawFileStored: false,
+        rawFileBlob: null,
+        source: 'legacy',
+      },
+      transactions: records,
+      snapshots: [],
+    });
+
+    try {
+      await this.#sessionRepository.clear();
+    } catch {
+      // Mantém a cópia antiga se o armazenamento não permitir limpar.
+    }
+
+    await this.#loadLedger();
+    this.#selectedAccountId = account.id;
+    writeSelectedAccount(account.id);
+  }
+
+  /**
+   * @param {{
+   *   result: Object,
+   *   accountId: string|null,
+   *   newAccount: Object|null
+   * }} input
+   * @returns {Account}
+   */
+  #resolveImportAccount({ result, accountId, newAccount }) {
+    if (accountId) {
+      const existing = this.#accountById(accountId);
+
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const values = newAccount ?? {};
+    const candidate = new Account({
+      nickname: values.nickname || result.account.name || suggestedAccountName(result.account),
+      currency: values.currency || result.account.currency,
+      bankCode: values.bankCode ?? result.account.bankCode,
+      branch: values.branch ?? result.account.branch,
+      accountNumber: values.accountNumber ?? result.account.accountNumber,
+      accountType: values.accountType ?? result.account.accountType,
+    });
+    const existing = this.#accounts.find(
+      (account) =>
+        account.fingerprint === candidate.fingerprint && account.currency === candidate.currency,
+    );
+
+    return existing ?? candidate;
+  }
+
+  #buildTimeline(accountId = this.#selectedAccountId) {
+    const accountMap = new Map(this.#accounts.map((account) => [account.id, account]));
+    const importMap = new Map(this.#imports.map((record) => [record.id, record]));
+    const records = this.#importTransactions
+      .filter((record) => accountId === 'all' || record.accountId === accountId)
+      .sort((first, second) => {
+        const firstImport = importMap.get(first.importId)?.importedAt ?? '';
+        const secondImport = importMap.get(second.importId)?.importedAt ?? '';
+
+        return firstImport.localeCompare(secondImport);
+      });
+    const byFingerprint = new Map();
+
+    for (const record of records) {
+      // FITID só é único dentro da conta. Sem FITID, cada linha da
+      // importação é mantida, pois duas compras iguais podem ser legítimas.
+      const key = record.fitid
+        ? `${record.accountId}|${record.fitid}`
+        : `${record.importId}|${record.id}`;
+      byFingerprint.set(key, record);
+    }
+
+    return [...byFingerprint.values()]
+      .map((record) => {
+        const account = accountMap.get(record.accountId);
+
+        return new Transaction({
+          amount: record.amount,
+          description: record.description,
+          postedAt: record.postedAt,
+          type: record.type,
+          id: record.fitid,
+          accountId: record.accountId,
+          accountLabel: account?.nickname || account?.displayLabel || null,
+        });
+      })
+      .sort((first, second) => {
+        const byDate = first.isoDate.localeCompare(second.isoDate);
+        return byDate || first.description.localeCompare(second.description);
+      });
+  }
+
+  #displayAccount() {
+    if (this.#selectedAccountId !== 'all') {
+      return (
+        this.#accountById(this.#selectedAccountId) ?? {
+          displayLabel: 'Todas as contas',
+          currency: this.#accounts[0]?.currency ?? 'BRL',
+        }
+      );
+    }
+
+    return {
+      id: 'all',
+      displayLabel: 'Todas as contas',
+      currency: this.#accounts[0]?.currency ?? 'BRL',
+    };
+  }
+
+  #accountById(accountId) {
+    return this.#accounts.find((account) => account.id === accountId) ?? null;
+  }
+
+  #findAccountForBank(bankAccount) {
+    const fingerprint = [bankAccount.bankCode, bankAccount.branch, bankAccount.accountNumber]
+      .map((part) => String(part ?? '').trim())
+      .join('|');
+
+    return (
+      this.#accounts.find(
+        (account) =>
+          [account.bankCode, account.branch, account.accountNumber]
+            .map((part) => String(part ?? '').trim())
+            .join('|') === fingerprint && account.currency === bankAccount.currency,
+      ) ?? null
+    );
+  }
+
+  #countHistoryDuplicates(accountId, transactions) {
+    if (!accountId) {
+      return 0;
+    }
+
+    const known = new Set(
+      this.#importTransactions
+        .filter((record) => record.accountId === accountId && record.fitid)
+        .map((record) => record.fitid),
+    );
+
+    return transactions.filter((transaction) => transaction.id && known.has(transaction.id)).length;
+  }
+
+  #accountSummaries() {
+    return this.#accounts.map((account) => ({
+      id: account.id,
+      displayLabel: account.displayLabel,
+      nickname: account.nickname,
+      archived: account.archived,
+      hasSnapshots: this.#snapshots.some((snapshot) => snapshot.accountId === account.id),
+    }));
+  }
+
+  #canAggregateAccounts() {
+    const currencies = new Set(this.#accounts.map((account) => account.currency));
+    return currencies.size <= 1;
+  }
+
+  #defaultAccountSelection() {
+    if (this.#canAggregateAccounts() && this.#accounts.length > 1) {
+      return 'all';
+    }
+
+    return this.#accounts[0]?.id ?? 'all';
+  }
+
+  #syncAccountSelector() {
+    const options = [];
+
+    this.#elements.accountSelect.disabled = false;
+
+    if (this.#canAggregateAccounts()) {
+      options.push(createOption('all', 'Todas as contas'));
+    }
+
+    for (const account of this.#accounts) {
+      options.push(
+        createOption(
+          account.id,
+          `${account.nickname || account.displayLabel} (${account.currency})`,
+        ),
+      );
+    }
+
+    if (options.length === 0) {
+      options.push(createOption('all', 'Todas as contas'));
+    }
+
+    this.#elements.accountSelect.replaceChildren(...options);
+    const hasSelection = [...this.#elements.accountSelect.options].some(
+      (option) => option.value === this.#selectedAccountId,
+    );
+    this.#elements.accountSelect.value = hasSelection
+      ? this.#selectedAccountId
+      : this.#defaultAccountSelection();
+    this.#selectedAccountId = this.#elements.accountSelect.value;
+  }
+
+  #handleAccountSelect = (event) => {
+    const value = event.currentTarget.value;
+
+    if (value === 'all' && !this.#canAggregateAccounts()) {
+      this.#syncAccountSelector();
+      return;
+    }
+
+    this.#selectedAccountId = value;
+    writeSelectedAccount(value);
+    this.#activateLedger({ resetFilters: false, preserveTab: true });
+  };
+
+  #handleManageAccounts = () => {
+    if (!this.#elements.results.hidden) {
+      this.#tabs.setActive('accounts');
+    }
+  };
+
+  #runningBalances(timeline) {
+    if (this.#selectedAccountId === 'all') {
+      return new Map();
+    }
+
+    const snapshots = this.#snapshots.filter(
+      (snapshot) => snapshot.accountId === this.#selectedAccountId,
+    );
+    const byDate = new Map();
+
+    for (const transaction of timeline) {
+      const group = byDate.get(transaction.isoDate) ?? [];
+      group.push(transaction);
+      byDate.set(transaction.isoDate, group);
+    }
+
+    const balances = new Map();
+
+    for (const [date, transactions] of byDate) {
+      const balance = calculateBalanceAt({
+        snapshots,
+        transactions: timeline,
+        date,
+      }).amount;
+
+      for (const transaction of transactions) {
+        balances.set(transaction.scopedKey, balance);
+      }
+    }
+
+    return balances;
+  }
+
+  #renderAccounts() {
+    const accounts = this.#accounts.map((account) => {
+      const timeline = this.#buildTimeline(account.id);
+      const snapshots = this.#snapshots
+        .filter((snapshot) => snapshot.accountId === account.id)
+        .sort((first, second) => second.date.localeCompare(first.date));
+      const balance = calculateBalanceAt({ snapshots, transactions: timeline });
+      const records = this.#imports.filter((record) => record.accountId === account.id);
+      const lastImport = records[0] ?? null;
+      const lastLedgerImport = records.find((record) => Number.isFinite(record.ledgerBalance));
+      const reconciliationDelta = lastLedgerImport?.reconciliationDelta ?? null;
+      const balanceStatus = !balance.snapshot
+        ? 'missing'
+        : reconciliationDelta !== null && Math.abs(reconciliationDelta) >= 0.01
+          ? 'divergent'
+          : lastLedgerImport
+            ? 'reconciled'
+            : 'snapshot';
+
+      return {
+        ...account.toJSON(),
+        displayLabel: account.displayLabel,
+        balance: balance.amount,
+        balanceDate: balance.date,
+        balanceStatus,
+        reconciled: balanceStatus === 'reconciled',
+        snapshot: snapshots[0] ?? null,
+        importCount: records.length,
+        lastImportAt: lastImport?.importedAt ?? null,
+        reconciliationDelta,
+      };
+    });
+    const imports = this.#imports.map((record) => ({
+      ...record,
+      accountLabel:
+        this.#accountById(record.accountId)?.nickname ??
+        this.#accountById(record.accountId)?.displayLabel ??
+        'Conta removida',
+    }));
+
+    this.#accountsPanel.setData({
+      accounts,
+      imports,
+      selectedAccountId: this.#selectedAccountId,
+    });
+  }
+
+  #handleAccountAction = async (action, accountId) => {
+    const account = this.#accountById(accountId);
+
+    if (action === 'new') {
+      this.#accountDialog.open();
+      return;
+    }
+
+    if (action === 'select') {
+      this.#selectedAccountId = accountId;
+      writeSelectedAccount(accountId);
+      this.#activateLedger({ resetFilters: true });
+      this.#tabs.setActive('transactions');
+      return;
+    }
+
+    if (action === 'import') {
+      this.#preferredAccountId = accountId;
+      this.#elements.input.click();
+      return;
+    }
+
+    if (!account) {
+      return;
+    }
+
+    if (action === 'edit') {
+      const snapshots = this.#snapshots
+        .filter((snapshot) => snapshot.accountId === accountId)
+        .sort((first, second) => second.date.localeCompare(first.date));
+      this.#accountDialog.open({ account, latestSnapshot: snapshots[0] ?? null });
+      return;
+    }
+
+    if (action === 'snapshot') {
+      const snapshots = this.#snapshots
+        .filter((snapshot) => snapshot.accountId === accountId)
+        .sort((first, second) => second.date.localeCompare(first.date));
+      this.#accountDialog.open({
+        account,
+        latestSnapshot: snapshots[0] ?? null,
+        mode: 'snapshot',
+      });
+      return;
+    }
+
+    if (action === 'delete') {
+      const importCount = this.#imports.filter((record) => record.accountId === accountId).length;
+      this.#confirmDialog.open({
+        title: 'Excluir conta?',
+        message: `A conta "${account.nickname || account.displayLabel}" e ${formatInteger(
+          importCount,
+        )} importação(ões) serão removidas, junto com seus saldos. Esta ação não pode ser desfeita.`,
+        confirmLabel: 'Excluir conta',
+        onConfirm: async () => {
+          await this.#ledgerRepository.deleteAccount(accountId);
+          await this.#loadLedger();
+          this.#selectedAccountId = this.#defaultAccountSelection();
+          writeSelectedAccount(this.#selectedAccountId);
+          this.#renderAccounts();
+          this.#syncAccountSelector();
+          this.#activateLedger({ resetFilters: true });
+          this.#snackbar.show('Conta excluída.');
+        },
+      });
+    }
+  };
+
+  #handleAccountSave = async ({ accountId, values, balance, balanceDate }) => {
+    try {
+      let account = accountId ? this.#accountById(accountId) : null;
+
+      if (account) {
+        account = account.withChanges(values);
+        await this.#ledgerRepository.saveAccount(account.toJSON());
+      } else {
+        account = new Account(values);
+        await this.#ledgerRepository.saveAccount(account.toJSON());
+      }
+
+      if (balance !== null && balanceDate) {
+        await this.#ledgerRepository.saveSnapshot(
+          new BalanceSnapshot({
+            accountId: account.id,
+            date: balanceDate,
+            amount: balance,
+            source: 'manual',
+          }).toJSON(),
+        );
+      }
+
+      await this.#loadLedger();
+      this.#selectedAccountId = account.id;
+      writeSelectedAccount(account.id);
+      this.#renderAccounts();
+      this.#syncAccountSelector();
+      this.#activateLedger({ resetFilters: false, preserveTab: true });
+      this.#snackbar.show('Conta atualizada.');
+    } catch (error) {
+      console.error(error);
+      this.#showAlert('Não foi possível salvar a conta.');
+    }
+  };
+
+  #handleImportAction = (action, importId) => {
+    const record = this.#imports.find((candidate) => candidate.id === importId);
+
+    if (!record) {
+      return;
+    }
+
+    if (action === 'download') {
+      downloadStoredImport(record);
+      return;
+    }
+
+    if (action === 'delete') {
+      this.#confirmDialog.open({
+        title: 'Excluir importação?',
+        message: `"${record.fileName}" será removida do histórico junto com ${
+          record.transactionCount
+        } transação(ões) exclusivas dela. Transações compartilhadas com outra importação permanecem.`,
+        confirmLabel: 'Excluir importação',
+        onConfirm: async () => {
+          await this.#ledgerRepository.deleteImport(importId);
+          await this.#loadLedger();
+          this.#selectedAccountId = this.#defaultAccountSelection();
+          writeSelectedAccount(this.#selectedAccountId);
+          this.#renderAccounts();
+          this.#syncAccountSelector();
+          this.#activateLedger({ resetFilters: true, preserveTab: true });
+          this.#snackbar.show('Importação excluída.');
+        },
+      });
+    }
+  };
 
   #handlePeriodChange = (period) => {
     if (!this.#dashboard) {
@@ -524,10 +1391,14 @@ export class MainView {
 
     const dashboard = this.#dashboard;
     this.#elements.accountInfo.textContent = this.#account.displayLabel;
+    const showBalance = this.#selectedAccountId !== 'all';
     this.#transactionsPanel.setData({
       transactions: dashboard.transactions,
       currency: dashboard.currency,
       preserveFilters: !resetFilters,
+      balances: this.#runningBalances(this.#rawTransactions),
+      showBalance,
+      showAccount: this.#selectedAccountId === 'all' && this.#accounts.length > 1,
     });
     this.#overviewInsights.setData({
       insights: dashboard.insights,
@@ -646,9 +1517,9 @@ export class MainView {
     let nextMemory = previousMemory;
 
     for (const transaction of transactions) {
-      const current = nextOverrides[transaction.key] ?? {};
+      const current = nextOverrides[transaction.scopedKey] ?? {};
       const patch = patchFor(transaction, current);
-      nextOverrides[transaction.key] = { ...current, ...patch };
+      nextOverrides[transaction.scopedKey] = { ...current, ...patch };
 
       if (recordMemory && patch.categoryId) {
         nextMemory = recordMerchantCategory(
@@ -685,9 +1556,10 @@ export class MainView {
     isRefund,
     applyToSimilar,
   }) => {
-    const previousOverride = this.#preferencesRepository.getOverrides()[transaction.key] ?? null;
+    const previousOverride =
+      this.#preferencesRepository.getOverrides()[transaction.scopedKey] ?? null;
     const previousMemory = this.#preferencesRepository.getMerchantMemory();
-    this.#preferencesRepository.saveOverride(transaction.key, {
+    this.#preferencesRepository.saveOverride(transaction.scopedKey, {
       categoryId,
       excluded,
       isTransfer,
@@ -726,9 +1598,9 @@ export class MainView {
         actionLabel: 'Desfazer',
         onAction: () => {
           if (previousOverride) {
-            this.#preferencesRepository.saveOverride(transaction.key, previousOverride);
+            this.#preferencesRepository.saveOverride(transaction.scopedKey, previousOverride);
           } else {
-            this.#preferencesRepository.deleteOverride(transaction.key);
+            this.#preferencesRepository.deleteOverride(transaction.scopedKey);
           }
 
           this.#preferencesRepository.setMerchantMemory(previousMemory);
@@ -786,6 +1658,7 @@ export class MainView {
   #handleClearConfirm = async () => {
     const outcomes = await Promise.allSettled([
       this.#sessionRepository.clear(),
+      this.#ledgerRepository.clear(),
       Promise.resolve(this.#preferencesRepository.clear()),
     ]);
 
@@ -796,15 +1669,23 @@ export class MainView {
     }
 
     this.#account = null;
+    this.#accounts = [];
+    this.#imports = [];
+    this.#importTransactions = [];
+    this.#snapshots = [];
+    this.#selectedAccountId = 'all';
     this.#rawTransactions = [];
     this.#classifiedTransactions = [];
     this.#dashboard = null;
     this.#activeFileName = '';
     this.#pendingFileName = '';
+    writeSelectedAccount('all');
     this.#fileInput.reset();
     this.#periodSelector.clear();
     this.#clearAlert();
     this.#dashboardPresenter.reset();
+    this.#accountsPanel.setData({ accounts: [], imports: [], selectedAccountId: 'all' });
+    this.#syncAccountSelector();
     this.#elements.results.hidden = true;
     this.#elements.tip.hidden = false;
     this.#tabs.setActive('overview');
@@ -812,39 +1693,6 @@ export class MainView {
     this.#announce('Dados locais apagados.');
     this.#snackbar.show('Dados locais apagados.');
   };
-
-  /**
-   * @param {boolean} remember
-   * @param {Object} result
-   */
-  async #persistSession(remember, result) {
-    if (!remember) {
-      try {
-        await this.#sessionRepository.clear();
-      } catch {
-        // Sem IndexedDB disponível: a sessão continua apenas em memória.
-      }
-
-      return;
-    }
-
-    try {
-      await this.#sessionRepository.save({
-        account: result.account,
-        transactions: result.transactions,
-      });
-      this.#snackbar.show('Extrato salvo neste navegador.', {
-        actionLabel: 'Apagar dados',
-        onAction: this.#openClearDialog,
-        duration: 7000,
-      });
-    } catch (error) {
-      console.warn('Não foi possível salvar a sessão local.', error);
-      this.#snackbar.show('Não foi possível salvar o extrato neste navegador.', {
-        duration: 7000,
-      });
-    }
-  }
 
   #setBusy(busy) {
     this.#fileInput.setBusy(busy);
@@ -911,14 +1759,19 @@ export class MainView {
     this.#tabs.destroy();
     this.#transactionsPanel.destroy();
     this.#budgetPanel.destroy();
+    this.#accountsPanel.destroy();
     this.#transactionDialog.destroy();
     this.#importReview.destroy();
+    this.#accountDialog.destroy();
+    this.#confirmDialog.destroy();
     this.#snackbar.destroy();
     this.#elements.demoButton.removeEventListener('click', this.#handleDemo);
     this.#elements.overviewSeeInsights.removeEventListener(
       'click',
       this.#handleOverviewSeeInsights,
     );
+    this.#elements.accountSelect.removeEventListener('change', this.#handleAccountSelect);
+    this.#elements.manageAccounts.removeEventListener('click', this.#handleManageAccounts);
     this.#elements.clearData.removeEventListener('click', this.#openClearDialog);
     this.#elements.clearDataCancel.removeEventListener('click', this.#closeClearDialog);
     this.#elements.clearDataConfirm.removeEventListener('click', this.#handleClearConfirm);
@@ -926,4 +1779,93 @@ export class MainView {
     this.#dashboardPresenter.destroy();
     this.#chartBuilder.destroyAll();
   }
+}
+
+/**
+ * @returns {string}
+ */
+function readSelectedAccount() {
+  try {
+    return localStorage.getItem(SELECTED_ACCOUNT_KEY) || 'all';
+  } catch {
+    return 'all';
+  }
+}
+
+/**
+ * @param {string} accountId
+ */
+function writeSelectedAccount(accountId) {
+  try {
+    localStorage.setItem(SELECTED_ACCOUNT_KEY, accountId);
+  } catch {
+    // Preferencia local indisponivel; mantem apenas em memoria.
+  }
+}
+
+/**
+ * @param {string|ArrayBuffer|Blob|null} content
+ * @returns {Blob|null}
+ */
+function toStorableContent(content) {
+  if (!content) {
+    return null;
+  }
+
+  if (typeof Blob !== 'undefined' && content instanceof Blob) {
+    return content;
+  }
+
+  if (typeof Blob !== 'undefined') {
+    return new Blob([content], { type: 'application/x-ofx' });
+  }
+
+  return null;
+}
+
+/**
+ * @param {Object} record
+ */
+function downloadStoredImport(record) {
+  if (!record.rawFileBlob || typeof URL?.createObjectURL !== 'function') {
+    return;
+  }
+
+  const blob =
+    record.rawFileBlob instanceof Blob
+      ? record.rawFileBlob
+      : new Blob([record.rawFileBlob], { type: 'application/x-ofx' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = record.fileName || 'extrato.ofx';
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * @param {import('../../core/domain/bank-account.js').BankAccount} account
+ * @returns {string}
+ */
+function suggestedAccountName(account) {
+  return (
+    accountTypeLabel(account.accountType) ||
+    (account.accountNumber ? `Conta ${account.accountNumber}` : 'Conta principal')
+  );
+}
+
+/**
+ * @param {string} type
+ * @returns {string}
+ */
+function accountTypeLabel(type) {
+  const labels = {
+    CHECKING: 'Conta corrente',
+    SAVINGS: 'Poupança',
+    MONEYMRKT: 'Conta remunerada',
+    CREDITLINE: 'Limite de crédito',
+    CD: 'Certificado de depósito',
+  };
+
+  return labels[String(type ?? '').toUpperCase()] ?? '';
 }

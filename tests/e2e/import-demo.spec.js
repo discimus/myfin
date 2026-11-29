@@ -302,9 +302,10 @@ test.describe('MyFin', () => {
     await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
 
     await expect(page.locator('#import-review')).toBeVisible();
-    await expect(page.locator('#review-confirm')).toBeFocused();
+    await expect(page.locator('#review-register-yes')).toBeFocused();
+    await expect(page.locator('#review-register-yes')).toBeChecked();
+    await expect(page.locator('#review-confirm')).toContainText('Cadastrar conta');
 
-    await page.locator('#review-remember').check();
     await page.locator('#review-confirm').click();
     await expect(page.locator('#results')).toBeVisible();
 
@@ -313,6 +314,151 @@ test.describe('MyFin', () => {
     await expect(page.locator('#results')).toBeVisible();
     await expect(page.locator('#snackbar-message')).toContainText('Sessão restaurada');
     await expect(page.locator('#total-income')).toContainText('R$');
+  });
+
+  test('salva a importação no histórico com saldo inicial e conciliação', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+
+    await expect(page.locator('#review-nickname')).toHaveValue('Conta corrente');
+    await expect(page.locator('#review-ledger')).toContainText('2.380,00');
+    await page.locator('#review-opening-balance').fill('300');
+    await page.locator('#review-save-raw').check();
+    await page.locator('#review-confirm').click();
+
+    await expect(page.locator('#results')).toBeVisible();
+    await expect(page.locator('#account-select')).toHaveValue('acct-001-1234-12345-6');
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    const card = page.locator('.account-card').first();
+    await expect(card).toContainText('Conta corrente');
+    await expect(card).toContainText('2.380,00');
+    await expect(card).toContainText('Saldo reconciliado');
+    await expect(page.locator('.import-row')).toHaveCount(1);
+    await expect(page.locator('.import-row')).toContainText('extrato.ofx');
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Baixar OFX' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('extrato.ofx');
+  });
+
+  test('mantém várias importações sem duplicar transações da mesma conta', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-opening-balance').fill('300');
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await expect(page.locator('#review-account-select')).toHaveValue('acct-001-1234-12345-6');
+    await expect(page.locator('#review-account-decision')).toBeHidden();
+    await expect(page.locator('#review-account-note')).toContainText('Conta já cadastrada');
+    await expect(page.locator('#review-remember-row')).toBeVisible();
+    await expect(page.locator('#review-confirm')).toContainText('Salvar importação');
+    await expect(page.locator('#review-history-duplicates')).toContainText('3 transações');
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await expect(page.locator('#transactions-count')).toHaveText('3 transações');
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await expect(page.locator('.import-row')).toHaveCount(2);
+    await expect(page.locator('.account-card').first()).toContainText('2.380,00');
+  });
+
+  test('cria uma conta manual e alterna o seletor global', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await expect(page.locator('.account-card')).toHaveCount(1);
+
+    await page.locator('#new-account').click();
+    await expect(page.locator('#account-dialog')).toBeVisible();
+    await page.locator('#account-nickname').fill('Reserva');
+    await page.locator('#account-bank').fill('341');
+    await page.locator('#account-number').fill('99999-9');
+    await page.locator('#account-balance').fill('500');
+    await page.locator('#account-save').click();
+
+    await expect(page.locator('.account-card')).toHaveCount(2);
+    await expect(page.locator('#account-select')).toHaveValue('acct-341-99999-9');
+    const reserve = page.locator('.account-card', { hasText: 'Reserva' });
+    await expect(reserve).toContainText('500,00');
+
+    const options = await page
+      .locator('#account-select option')
+      .evaluateAll((items) => items.map((item) => item.value));
+    expect(options).toContain('all');
+
+    await page.locator('#account-select').selectOption('all');
+    await expect(page.locator('#account-select')).toHaveValue('all');
+    await expect(page.locator('#account-info')).toContainText('Todas as contas');
+  });
+
+  test('ajusta o saldo e exclui uma importação sem apagar a conta', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await expect(page.locator('.import-row')).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Ajustar saldo' }).click();
+    await expect(page.locator('#account-dialog')).toBeVisible();
+    await page.locator('#account-balance').fill('2500');
+    await page.locator('#account-save').click();
+    await expect(page.locator('.account-card').first()).toContainText('2.500,00');
+
+    await page.locator('.import-row').getByRole('button', { name: 'Excluir' }).click();
+    await expect(page.locator('#ledger-confirm-dialog')).toBeVisible();
+    await page.locator('#ledger-confirm-accept').click();
+
+    await expect(page.locator('#imports-empty')).toBeVisible();
+    await expect(page.locator('.account-card')).toHaveCount(1);
+    await expect(page.locator('.account-card').first()).toContainText('2.500,00');
+  });
+
+  test('pergunta se o usuário quer cadastrar a conta ao importar', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+
+    await expect(page.locator('#review-account-decision')).toBeVisible();
+    await expect(page.locator('#review-register-title')).toHaveText('Cadastrar esta conta?');
+    await expect(page.locator('#review-register-yes')).toBeChecked();
+    await expect(page.locator('#review-new-account')).toBeVisible();
+    await expect(page.locator('#review-confirm')).toContainText('Cadastrar conta');
+
+    await page.locator('#review-register-no').check();
+    await expect(page.locator('#review-new-account')).toBeHidden();
+    await expect(page.locator('#review-opening-fields')).toBeHidden();
+    await expect(page.locator('#review-remember-row')).toBeHidden();
+    await expect(page.locator('#review-save-raw-row')).toBeHidden();
+    await expect(page.locator('#review-persistence-note')).toContainText('Nada será salvo');
+    await expect(page.locator('#review-confirm')).toContainText('sem salvar');
+
+    await page.locator('#review-register-yes').check();
+    await expect(page.locator('#review-new-account')).toBeVisible();
+    await expect(page.locator('#review-save-raw-row')).toBeVisible();
+    await expect(page.locator('#review-confirm')).toContainText('Cadastrar conta');
+  });
+
+  test('permite revisar sem cadastrar a conta e sem salvar no histórico', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-register-no').check();
+    await page.locator('#review-confirm').click();
+
+    await expect(page.locator('#results')).toBeVisible();
+    await expect(page.locator('#account-select')).toBeDisabled();
+    await expect(page.locator('#account-select')).toContainText('temporária');
+    await expect(page.locator('#snackbar-message')).toContainText('nada foi salvo');
+
+    await page.reload();
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#tip')).toBeVisible();
   });
 
   test('não cria overflow horizontal no mobile', async ({ page }) => {

@@ -2540,3 +2540,285 @@ th[aria-sort='descending'] .table-sort__icon {
     margin-bottom: -8px;
   }
 }
+
+/* Ledger, contas e importacoes */
+.results-toolbar__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.results-toolbar__filters > .md-field {
+  min-width: 190px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.form-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.form-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.review-form {
+  display: grid;
+  gap: 14px;
+}
+
+.review-account-decision {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-large);
+}
+
+.review-account-decision__copy {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.review-account-decision__copy h3 {
+  font: var(--md-sys-typescale-title-medium);
+  letter-spacing: var(--md-sys-typescale-title-medium-tracking);
+}
+
+.review-choice {
+  display: grid;
+  gap: 8px;
+}
+
+.review-choice__option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px;
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
+  cursor: pointer;
+}
+
+.review-choice__option:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.review-choice__option:has(input:focus-visible) {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.review-choice__option:has(input:checked) {
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+  border-color: var(--md-sys-color-primary);
+}
+
+.review-choice__option input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--md-sys-color-primary);
+}
+
+.review-choice__text {
+  display: grid;
+  gap: 2px;
+}
+
+.review-choice__text strong {
+  font: var(--md-sys-typescale-title-small);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
+}
+
+.review-choice__text small {
+  font: var(--md-sys-typescale-body-small);
+  letter-spacing: var(--md-sys-typescale-body-small-tracking);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.review-choice__option:has(input:checked) .review-choice__text small {
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.review-save-options {
+  display: grid;
+  gap: 8px;
+}
+
+.review-new-account,
+.review-opening {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--md-sys-color-surface-container-low);
+  border-radius: var(--md-sys-shape-corner-medium);
+}
+
+.review-opening.is-hidden {
+  display: none;
+}
+
+.accounts-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  font: var(--md-sys-typescale-body-medium);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.accounts-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+.account-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+}
+
+.account-card__top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.account-card__copy {
+  min-width: 0;
+}
+
+.account-card__name {
+  margin: 0;
+  font: var(--md-sys-typescale-title-medium);
+  color: var(--md-sys-color-on-surface);
+}
+
+.account-card__meta {
+  margin: 2px 0 0;
+  font: var(--md-sys-typescale-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.account-card__balance {
+  display: grid;
+  gap: 2px;
+}
+
+.account-card__balance strong {
+  font: var(--md-sys-typescale-headline-small);
+  letter-spacing: var(--md-sys-typescale-headline-small-tracking);
+}
+
+.account-card__balance span,
+.account-card__info {
+  font: var(--md-sys-typescale-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.account-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.account-card .md-chip {
+  align-self: flex-start;
+}
+
+.md-chip--warning {
+  color: var(--md-sys-color-on-error-container);
+  background: var(--md-sys-color-error-container);
+}
+
+.import-history {
+  margin-top: 28px;
+}
+
+.imports-list {
+  display: grid;
+  gap: 10px;
+}
+
+.import-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 16px;
+}
+
+.import-row__main {
+  min-width: 0;
+}
+
+.import-row__title {
+  margin: 0;
+  font: var(--md-sys-typescale-title-small);
+  overflow-wrap: anywhere;
+}
+
+.import-row__meta {
+  margin: 2px 0 0;
+  font: var(--md-sys-typescale-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.import-row__numbers {
+  display: grid;
+  gap: 2px;
+  font: var(--md-sys-typescale-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.import-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.import-row__actions .md-button {
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+@media (max-width: 900px) {
+  .form-grid--2,
+  .form-grid--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .results-toolbar__filters {
+    width: 100%;
+  }
+
+  .results-toolbar__filters > .md-field,
+  .results-toolbar__filters .period-control {
+    width: 100%;
+  }
+
+  .import-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .import-row__actions {
+    justify-content: flex-start;
+  }
+}
+
+.tab-panel > * {
+  min-width: 0;
+}

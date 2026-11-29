@@ -79,6 +79,9 @@ export class TransactionsPanel {
   #selected = new Set();
   #layout = 'table';
   #mediaQuery = null;
+  #balances = new Map();
+  #showBalance = false;
+  #showAccount = false;
 
   /**
    * @param {{
@@ -170,22 +173,37 @@ export class TransactionsPanel {
    * @param {{
    *   transactions: import('../../core/domain/transaction.js').Transaction[],
    *   currency?: string,
-   *   preserveFilters?: boolean
+   *   preserveFilters?: boolean,
+   *   balances?: Map<string, number>,
+   *   showBalance?: boolean,
+   *   showAccount?: boolean
    * }} input
    */
-  setData({ transactions, currency = 'BRL', preserveFilters = false }) {
+  setData({
+    transactions,
+    currency = 'BRL',
+    preserveFilters = false,
+    balances = new Map(),
+    showBalance = false,
+    showAccount = false,
+  }) {
     this.#clearSearchTimer();
     this.#transactions = Array.isArray(transactions) ? transactions : [];
-    this.#byKey = new Map(this.#transactions.map((transaction) => [transaction.key, transaction]));
+    this.#byKey = new Map(
+      this.#transactions.map((transaction) => [transaction.scopedKey, transaction]),
+    );
     this.#searchIndex = buildSearchIndex(this.#transactions);
     this.#currency = currency;
+    this.#balances = balances instanceof Map ? balances : new Map(Object.entries(balances ?? {}));
+    this.#showBalance = Boolean(showBalance);
+    this.#showAccount = Boolean(showAccount);
 
     if (!preserveFilters) {
       this.resetFilters({ render: false });
     }
 
     const filteredKeys = new Set(
-      this.getFilteredTransactions().map((transaction) => transaction.key),
+      this.getFilteredTransactions().map((transaction) => transaction.scopedKey),
     );
     this.#selected = new Set([...this.#selected].filter((key) => filteredKeys.has(key)));
 
@@ -589,7 +607,7 @@ export class TransactionsPanel {
 
   #handleListChange = (event) => {
     if (event.target.matches('[data-select-page]')) {
-      const keys = this.#visible.map((transaction) => transaction.key);
+      const keys = this.#visible.map((transaction) => transaction.scopedKey);
 
       if (event.target.checked) {
         for (const key of keys) {
@@ -621,7 +639,7 @@ export class TransactionsPanel {
   };
 
   #updateSelectionUI() {
-    const visibleKeys = new Set(this.#visible.map((transaction) => transaction.key));
+    const visibleKeys = new Set(this.#visible.map((transaction) => transaction.scopedKey));
 
     for (const row of this.#elements.list.querySelectorAll('[data-key]')) {
       const selected = this.#selected.has(row.dataset.key);
@@ -634,7 +652,7 @@ export class TransactionsPanel {
     }
 
     const selectedOnPage = this.#visible.filter((transaction) =>
-      this.#selected.has(transaction.key),
+      this.#selected.has(transaction.scopedKey),
     ).length;
 
     for (const checkbox of this.#elements.list.querySelectorAll('[data-select-page]')) {
@@ -719,7 +737,7 @@ export class TransactionsPanel {
 
   #handleBulkSelectAll = () => {
     for (const transaction of this.#filtered) {
-      this.#selected.add(transaction.key);
+      this.#selected.add(transaction.scopedKey);
     }
 
     this.#updateSelectionUI();
@@ -741,7 +759,7 @@ export class TransactionsPanel {
         }
 
         this.#onCategoryChange?.(transaction, value === '__none__' ? null : value);
-        this.#focusRowControl(transaction.key, '[data-category-key]');
+        this.#focusRowControl(transaction.scopedKey, '[data-category-key]');
       },
     });
   }
@@ -775,7 +793,7 @@ export class TransactionsPanel {
           this.#onSelect(transaction);
         } else {
           this.#onToggleExcluded?.(transaction);
-          this.#focusRowControl(transaction.key, '[data-actions-key]');
+          this.#focusRowControl(transaction.scopedKey, '[data-actions-key]');
         }
       },
     });
@@ -950,6 +968,14 @@ export class TransactionsPanel {
       this.#createSortHeader('Valor', 'amount'),
     );
 
+    if (this.#showBalance) {
+      const balanceHeader = document.createElement('th');
+      balanceHeader.scope = 'col';
+      balanceHeader.className = 'cell-balance';
+      balanceHeader.textContent = 'Saldo';
+      header.append(balanceHeader);
+    }
+
     const actionsHeader = document.createElement('th');
     actionsHeader.scope = 'col';
     actionsHeader.className = 'cell-actions';
@@ -1001,14 +1027,14 @@ export class TransactionsPanel {
   #createTableRow(transaction) {
     const row = document.createElement('tr');
     row.className = 'transaction-row';
-    row.dataset.key = transaction.key;
-    row.setAttribute('aria-selected', String(this.#selected.has(transaction.key)));
+    row.dataset.key = transaction.scopedKey;
+    row.setAttribute('aria-selected', String(this.#selected.has(transaction.scopedKey)));
 
     if (transaction.isTransfer || transaction.excluded) {
       row.classList.add('transaction--excluded');
     }
 
-    if (this.#selected.has(transaction.key)) {
+    if (this.#selected.has(transaction.scopedKey)) {
       row.classList.add('is-selected');
     }
 
@@ -1045,7 +1071,19 @@ export class TransactionsPanel {
     actionsCell.className = 'cell-actions';
     actionsCell.append(this.#createMenuButton(transaction, 'table-icon-button'));
 
-    row.append(checkCell, dateCell, descriptionCell, categoryCell, amountCell, actionsCell);
+    row.append(checkCell, dateCell, descriptionCell, categoryCell, amountCell);
+
+    if (this.#showBalance) {
+      const balanceCell = document.createElement('td');
+      const balance = this.#balances.get(transaction.scopedKey);
+      balanceCell.className = 'cell-balance';
+      balanceCell.textContent = Number.isFinite(balance)
+        ? formatCurrency(balance, this.#currency)
+        : '—';
+      row.append(balanceCell);
+    }
+
+    row.append(actionsCell);
     return row;
   }
 
@@ -1111,14 +1149,14 @@ export class TransactionsPanel {
   #createMobileItem(transaction) {
     const item = document.createElement('li');
     item.className = 'transaction-item';
-    item.dataset.key = transaction.key;
-    item.setAttribute('aria-selected', String(this.#selected.has(transaction.key)));
+    item.dataset.key = transaction.scopedKey;
+    item.setAttribute('aria-selected', String(this.#selected.has(transaction.scopedKey)));
 
     if (transaction.isTransfer || transaction.excluded) {
       item.classList.add('transaction--excluded');
     }
 
-    if (this.#selected.has(transaction.key)) {
+    if (this.#selected.has(transaction.scopedKey)) {
       item.classList.add('is-selected');
     }
 
@@ -1149,7 +1187,7 @@ export class TransactionsPanel {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = className;
-    button.dataset.openKey = transaction.key;
+    button.dataset.openKey = transaction.scopedKey;
     button.setAttribute('aria-label', `Abrir detalhes de ${transaction.description}`);
 
     const description = document.createElement('span');
@@ -1158,7 +1196,11 @@ export class TransactionsPanel {
 
     const meta = document.createElement('span');
     meta.className = 'transaction-meta';
-    meta.textContent = buildMetaLabel(transaction);
+    meta.textContent = buildMetaLabel(transaction, {
+      accountLabel: this.#showAccount ? transaction.accountLabel : null,
+      runningBalance: this.#balances.get(transaction.scopedKey),
+      currency: this.#currency,
+    });
 
     button.append(description, meta);
     return button;
@@ -1174,7 +1216,7 @@ export class TransactionsPanel {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `type-badge${suggested ? ' type-badge--suggested' : ''}`;
-    button.dataset.categoryKey = transaction.key;
+    button.dataset.categoryKey = transaction.scopedKey;
     button.title = suggested
       ? `Sugestão automática${confidence}. Abrir opções de categoria.`
       : 'Alterar categoria';
@@ -1215,7 +1257,7 @@ export class TransactionsPanel {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `md-icon-button ${className}`;
-    button.dataset.actionsKey = transaction.key;
+    button.dataset.actionsKey = transaction.scopedKey;
     button.setAttribute('aria-label', `Mais ações para ${transaction.description}`);
     button.title = 'Mais ações';
     button.append(createSvg(ICONS.more));
@@ -1227,8 +1269,8 @@ export class TransactionsPanel {
     label.className = 'transaction-check';
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.dataset.selectKey = transaction.key;
-    input.checked = this.#selected.has(transaction.key);
+    input.dataset.selectKey = transaction.scopedKey;
+    input.checked = this.#selected.has(transaction.scopedKey);
     const text = document.createElement('span');
     text.className = 'visually-hidden';
     text.textContent = `Selecionar ${transaction.description}`;
@@ -1359,10 +1401,22 @@ function typeLabel(transaction) {
 
 /**
  * @param {import('../../core/domain/transaction.js').Transaction} transaction
+ * @param {{
+ *   accountLabel?: string|null,
+ *   runningBalance?: number,
+ *   currency?: string
+ * }} [context]
  * @returns {string}
  */
-function buildMetaLabel(transaction) {
+function buildMetaLabel(
+  transaction,
+  { accountLabel = null, runningBalance, currency = 'BRL' } = {},
+) {
   const parts = [];
+
+  if (accountLabel) {
+    parts.push(accountLabel);
+  }
 
   if (transaction.merchant && transaction.merchant !== transaction.description) {
     parts.push(transaction.merchant);
@@ -1379,6 +1433,10 @@ function buildMetaLabel(transaction) {
 
   if (transaction.excluded && !transaction.isTransfer) {
     parts.push('Fora do resumo');
+  }
+
+  if (Number.isFinite(runningBalance)) {
+    parts.push(`Saldo ${formatCurrency(runningBalance, currency)}`);
   }
 
   return parts.join(' · ');

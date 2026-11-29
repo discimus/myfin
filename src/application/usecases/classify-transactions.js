@@ -38,7 +38,7 @@ export class ClassifyTransactions {
     const memory = sanitizeMerchantMemory(merchantMemory);
 
     return transactions.map((transaction) => {
-      const override = safeOverrides[transaction.key];
+      const override = safeOverrides[transaction.scopedKey] ?? safeOverrides[transaction.key];
       const normalizedMerchant = normalizeMerchant(transaction.description);
       const inferred = inferCategory(
         {

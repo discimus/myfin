@@ -2,6 +2,7 @@ import { AppError, ParseError, UnsupportedFileError, ValidationError } from '../
 import { BankAccount } from '../../core/domain/bank-account.js';
 import { FinancialSummary } from '../../core/domain/financial-summary.js';
 import { Transaction } from '../../core/domain/transaction.js';
+import { parseDecimal } from '../../core/utils/number.js';
 
 export const MAX_OFX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -159,6 +160,8 @@ export class ParseOfxFile {
     const summary = FinancialSummary.fromTransactions(transactions, {
       currency: account.currency,
     });
+    const fileHash = await hashContent(content);
+    const ledgerBalance = parseDecimal(parsed.ledgerBalance);
 
     this.repository?.replaceAll(transactions);
 
@@ -169,8 +172,58 @@ export class ParseOfxFile {
       warnings,
       duplicates,
       metadata: parsed.metadata ?? {},
+      ledgerBalance: Number.isFinite(ledgerBalance) ? ledgerBalance : null,
+      ledgerDate: parsed.ledgerDate ?? null,
+      fileName: file.name,
+      fileSize: Number.isFinite(file.size) ? file.size : byteLength(content),
+      fileHash,
+      rawContent: content,
     };
   }
+}
+
+/**
+ * @param {string|ArrayBuffer} content
+ * @returns {Promise<string>}
+ */
+async function hashContent(content) {
+  const bytes =
+    typeof content === 'string'
+      ? new TextEncoder().encode(content)
+      : content instanceof ArrayBuffer
+        ? new Uint8Array(content)
+        : new Uint8Array(content.buffer ?? content);
+
+  try {
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+      return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // Alguns navegadores bloqueiam crypto.subtle fora de HTTPS/localhost.
+  }
+
+  // FNV-1a 64 bits aproximado, suficiente para detectar reimportação local.
+  let hash = 0xcbf29ce484222325n;
+
+  for (const byte of bytes) {
+    hash ^= BigInt(byte);
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+
+  return `fnv1a-${hash.toString(16).padStart(16, '0')}`;
+}
+
+/**
+ * @param {string|ArrayBuffer} content
+ * @returns {number}
+ */
+function byteLength(content) {
+  if (typeof content === 'string') {
+    return new TextEncoder().encode(content).byteLength;
+  }
+
+  return content.byteLength ?? 0;
 }
 
 /**

@@ -9,6 +9,7 @@ import { ChartBuilder } from './infrastructure/charting/chart-builder.js';
 import { DEMO_FILE } from './infrastructure/demo/demo-ofx.js';
 import { OfxParser } from './infrastructure/parsers/ofx-parser.js';
 import { InMemoryTransactionRepository } from './infrastructure/repositories/in-memory-transaction-repository.js';
+import { IndexedDbLedgerRepository } from './infrastructure/storage/indexed-db-ledger-repository.js';
 import { IndexedDbSessionRepository } from './infrastructure/storage/indexed-db-session-repository.js';
 import { LocalPreferencesRepository } from './infrastructure/storage/local-preferences-repository.js';
 import { Loader } from './presentation/components/loader.js';
@@ -28,6 +29,7 @@ async function bootstrap() {
   const repository = new InMemoryTransactionRepository();
   const preferencesRepository = new LocalPreferencesRepository();
   const sessionRepository = new IndexedDbSessionRepository();
+  const ledgerRepository = new IndexedDbLedgerRepository();
   const parseOfxFile = new ParseOfxFile({ parser: new OfxParser(), repository });
   const classifyTransactions = new ClassifyTransactions();
   const buildDashboard = new BuildDashboard({
@@ -42,6 +44,7 @@ async function bootstrap() {
     buildDashboard,
     preferencesRepository,
     sessionRepository,
+    ledgerRepository,
     chartBuilder,
     demoFile: DEMO_FILE,
   });
@@ -68,6 +71,7 @@ async function bootstrap() {
       repository,
       preferencesRepository,
       sessionRepository,
+      ledgerRepository,
       themeToggle,
     };
   }

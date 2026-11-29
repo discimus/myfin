@@ -34,7 +34,9 @@ export class Transaction {
    *   excluded?: boolean,
    *   categorySource?: string|null,
    *   categoryConfidence?: number|null,
-   *   categoryEvidence?: string|null
+   *   categoryEvidence?: string|null,
+   *   accountId?: string|null,
+   *   accountLabel?: string|null
    * }} input
    */
   constructor({
@@ -52,6 +54,8 @@ export class Transaction {
     categorySource = null,
     categoryConfidence = null,
     categoryEvidence = null,
+    accountId = null,
+    accountLabel = null,
   } = {}) {
     const parsedAmount = parseDecimal(amount);
 
@@ -95,6 +99,12 @@ export class Transaction {
       categoryEvidence === null || categoryEvidence === undefined || categoryEvidence === ''
         ? null
         : String(categoryEvidence);
+    this.accountId =
+      accountId === null || accountId === undefined || accountId === '' ? null : String(accountId);
+    this.accountLabel =
+      accountLabel === null || accountLabel === undefined || accountLabel === ''
+        ? null
+        : String(accountLabel);
 
     Object.freeze(this);
   }
@@ -156,6 +166,14 @@ export class Transaction {
   }
 
   /**
+   * Chave de override com namespace de conta. FITIDs podem se repetir em
+   * contas diferentes, então a chave global precisa incluir a conta.
+   */
+  get scopedKey() {
+    return this.accountId ? `acct:${this.accountId}|${this.key}` : this.key;
+  }
+
+  /**
    * Cria uma nova transação imutável com a classificação aplicada.
    *
    * @param {{
@@ -167,7 +185,9 @@ export class Transaction {
    *   excluded?: boolean,
    *   categorySource?: string|null,
    *   categoryConfidence?: number|null,
-   *   categoryEvidence?: string|null
+   *   categoryEvidence?: string|null,
+   *   accountId?: string|null,
+   *   accountLabel?: string|null
    * }} classification
    * @returns {Transaction}
    */
@@ -177,6 +197,8 @@ export class Transaction {
       categorySource: this.categorySource,
       categoryConfidence: this.categoryConfidence,
       categoryEvidence: this.categoryEvidence,
+      accountId: this.accountId,
+      accountLabel: this.accountLabel,
       ...classification,
     });
   }

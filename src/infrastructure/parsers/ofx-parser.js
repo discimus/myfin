@@ -1,11 +1,13 @@
 import { ParseError } from '../../core/errors.js';
 import { StatementParser } from '../../core/ports/parser.js';
-import { normalizeCurrency } from '../../core/utils/number.js';
+import { normalizeCurrency, parseDecimal } from '../../core/utils/number.js';
 import { decodeOfxBuffer } from './ofx-encoding.js';
 import { parseOfxDate } from './ofx-date.js';
 
 const STMTTRN_PATTERN =
   /<STMTTRN>([\s\S]*?)(?=<\/STMTTRN>|<STMTTRN>|<\/(?:BANKTRANLIST|STMTRS|STMTTRNRS|OFX)>|$)/gi;
+const LEDGERBAL_PATTERN =
+  /<LEDGERBAL>([\s\S]*?)(?=<\/LEDGERBAL>|<AVAILBAL>|<\/(?:STMTRS|STMTTRNRS|BANKMSGSRSV1|OFX)>|$)/i;
 
 /**
  * Parser de extratos OFX (SGML e XML) independente do DOM.
@@ -68,6 +70,8 @@ export class OfxParser extends StatementParser {
       });
     }
 
+    const ledger = await this.#parseLedgerBalance(text);
+
     return {
       account: {
         currency: normalizeCurrency(this.#field(text, 'CURDEF'), 'BRL'),
@@ -78,10 +82,37 @@ export class OfxParser extends StatementParser {
       },
       records,
       warnings,
+      ledgerBalance: ledger?.amount ?? null,
+      ledgerDate: ledger?.date ?? null,
       metadata: {
         ofxHeader: this.#parseHeader(text),
       },
     };
+  }
+
+  /**
+   * Lê o saldo contábil (LEDGERBAL) quando o banco o envia. O saldo é
+   * opcional: muitos extratos trazem apenas as transações.
+   *
+   * @param {string} content
+   * @returns {Promise<{ amount: number, date: Date }|null>}
+   */
+  async #parseLedgerBalance(content) {
+    const block = LEDGERBAL_PATTERN.exec(content)?.[1];
+
+    if (!block) {
+      return null;
+    }
+
+    const amount = parseDecimal(this.#field(block, 'BALAMT'));
+    const rawDate = this.#field(block, 'DTASOF');
+    const date = rawDate ? await parseOfxDate(rawDate) : null;
+
+    if (!Number.isFinite(amount) || !date) {
+      return null;
+    }
+
+    return { amount, date };
   }
 
   /**

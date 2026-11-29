@@ -21,6 +21,44 @@ describe('OfxParser', () => {
     expect(result.records[0].description).toBe('Salário & bônus');
   });
 
+  it('lê o saldo contábil (LEDGERBAL) e a data de referência', async () => {
+    const result = await parser.parse(`<OFX>
+<CURDEF>BRL
+<STMTTRN>
+<TRNTYPE>CREDIT
+<DTPOSTED>20240115120000[-3:BRT]
+<TRNAMT>100.00
+<FITID>tx-1
+<MEMO>Salário
+</STMTTRN>
+<LEDGERBAL>
+<BALAMT>2500.75
+<DTASOF>20240131
+</LEDGERBAL>
+</OFX>`);
+
+    expect(result.ledgerBalance).toBe(2500.75);
+    expect(result.ledgerDate.toISOString()).toBe('2024-01-31T00:00:00.000Z');
+  });
+
+  it('ignora LEDGERBAL incompleto sem quebrar a importação', async () => {
+    const result = await parser.parse(`<OFX>
+<STMTTRN>
+<TRNTYPE>CREDIT
+<DTPOSTED>20240115120000[-3:BRT]
+<TRNAMT>100.00
+<MEMO>Salário
+</STMTTRN>
+<LEDGERBAL>
+<BALAMT>abc
+<DTASOF>20240131
+</LEDGERBAL>
+</OFX>`);
+
+    expect(result.ledgerBalance).toBeNull();
+    expect(result.ledgerDate).toBeNull();
+  });
+
   it('interpreta OFX SGML, cabeçalho, conta e entidades', async () => {
     const result = await parser.parse(OFX_SGML_SAMPLE);
 

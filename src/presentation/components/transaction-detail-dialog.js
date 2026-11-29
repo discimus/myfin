@@ -25,6 +25,7 @@ export class TransactionDetailDialog {
    *     amount: HTMLElement,
    *     date: HTMLElement,
    *     type: HTMLElement,
+   *     account: HTMLElement,
    *     category: HTMLSelectElement,
    *     classificationHint: HTMLElement,
    *     excluded: HTMLInputElement,
@@ -85,6 +86,7 @@ export class TransactionDetailDialog {
     );
     this.#elements.date.textContent = formatDate(transaction.postedAt);
     this.#elements.type.textContent = transaction.type;
+    this.#elements.account.textContent = transaction.accountLabel ?? 'Histórico local';
     this.#renderCategoryOptions(transaction);
     this.#elements.category.value = transaction.categoryId ?? '';
     this.#elements.classificationHint.textContent = classificationHint(transaction);

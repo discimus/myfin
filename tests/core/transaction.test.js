@@ -165,4 +165,22 @@ describe('Transaction', () => {
     expect(withId.key).toBe('id:abc');
     expect(withoutId.key).toBe('tx:2024-01-01:10.00:A');
   });
+
+  it('namespaces a chave por conta sem alterar a serialização', () => {
+    const transaction = new Transaction({
+      amount: 10,
+      description: 'A',
+      postedAt: '2024-01-01',
+      id: 'abc',
+      accountId: 'acct-1',
+      accountLabel: 'Conta corrente',
+    });
+
+    expect(transaction.key).toBe('id:abc');
+    expect(transaction.scopedKey).toBe('acct:acct-1|id:abc');
+    expect(transaction.accountLabel).toBe('Conta corrente');
+    expect(transaction.toJSON()).not.toHaveProperty('accountId');
+    expect(transaction.toJSON()).not.toHaveProperty('accountLabel');
+    expect(transaction.withClassification({ categoryId: 'leisure' }).accountId).toBe('acct-1');
+  });
 });

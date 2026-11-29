@@ -225,28 +225,37 @@
 
       <div id="results" class="results" hidden>
         <div class="results-toolbar">
-          <div class="period-control">
-            <label class="md-field" for="period-select">
-              <span class="md-field__label">Período</span>
-              <select
-                id="period-select"
-                class="md-select"
-                aria-describedby="period-caption"
-              ></select>
+          <div class="results-toolbar__filters">
+            <label class="md-field md-field--compact" for="account-select">
+              <span class="md-field__label">Conta</span>
+              <select id="account-select" class="md-select"></select>
             </label>
-            <div id="period-custom" class="period-custom" hidden>
-              <label class="md-field" for="period-from">
-                <span class="md-field__label">De</span>
-                <input id="period-from" class="md-input" type="date" />
+            <div class="period-control">
+              <label class="md-field" for="period-select">
+                <span class="md-field__label">Período</span>
+                <select
+                  id="period-select"
+                  class="md-select"
+                  aria-describedby="period-caption"
+                ></select>
               </label>
-              <label class="md-field" for="period-to">
-                <span class="md-field__label">Até</span>
-                <input id="period-to" class="md-input" type="date" />
-              </label>
-              <button id="period-apply" class="md-button md-button--tonal" type="button">
-                Aplicar
-              </button>
+              <div id="period-custom" class="period-custom" hidden>
+                <label class="md-field" for="period-from">
+                  <span class="md-field__label">De</span>
+                  <input id="period-from" class="md-input" type="date" />
+                </label>
+                <label class="md-field" for="period-to">
+                  <span class="md-field__label">Até</span>
+                  <input id="period-to" class="md-input" type="date" />
+                </label>
+                <button id="period-apply" class="md-button md-button--tonal" type="button">
+                  Aplicar
+                </button>
+              </div>
             </div>
+            <button id="manage-accounts" class="md-button md-button--text" type="button">
+              Gerenciar contas
+            </button>
           </div>
           <span id="period-caption" class="period-caption"></span>
         </div>
@@ -297,6 +306,22 @@
               />
             </svg>
             Insights
+          </button>
+          <button
+            id="tab-accounts"
+            class="md-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-accounts"
+            tabindex="-1"
+            data-tab="accounts"
+          >
+            <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M11.5 1 21 6v2H3V6l8.5-5zM3 10h18v9c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2v-9zm4 2v6h2v-6H7zm8 0v6h2v-6h-2z"
+              />
+            </svg>
+            Contas
           </button>
           <button
             id="tab-budget"
@@ -741,6 +766,54 @@
         </section>
 
         <section
+          id="panel-accounts"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-accounts"
+          tabindex="0"
+          hidden
+        >
+          <div class="section-heading">
+            <div>
+              <h2 id="accounts-title">Contas</h2>
+              <p class="section-heading__hint">
+                Saldos, histórico de importações e conciliação com o extrato do banco.
+              </p>
+            </div>
+            <div class="section-actions">
+              <button id="new-account" class="md-button md-button--filled" type="button">
+                <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+                </svg>
+                Nova conta
+              </button>
+            </div>
+          </div>
+
+          <div id="accounts-summary" class="accounts-summary" role="status"></div>
+          <div id="accounts-list" class="accounts-list"></div>
+          <p id="accounts-empty" class="panel-empty" hidden>
+            Nenhuma conta salva. Importe um extrato ou crie uma conta para começar.
+          </p>
+
+          <section class="import-history" aria-labelledby="import-history-title">
+            <div class="section-heading">
+              <div>
+                <h3 id="import-history-title">Histórico de importações</h3>
+                <p class="section-heading__hint">
+                  Cada arquivo permanece no histórico. Excluir uma importação remove apenas as
+                  transações exclusivas dela.
+                </p>
+              </div>
+            </div>
+            <div id="imports-list" class="imports-list"></div>
+            <p id="imports-empty" class="panel-empty" hidden>
+              Nenhuma importação salva no histórico.
+            </p>
+          </section>
+        </section>
+
+        <section
           id="panel-budget"
           class="tab-panel"
           role="tabpanel"
@@ -806,7 +879,7 @@
 
         <dl class="review-grid">
           <div>
-            <dt>Conta</dt>
+            <dt>Conta no extrato</dt>
             <dd id="review-account"></dd>
           </div>
           <div>
@@ -818,29 +891,146 @@
             <dd id="review-count"></dd>
           </div>
           <div>
-            <dt>Duplicatas</dt>
+            <dt>Duplicatas no arquivo</dt>
             <dd id="review-duplicates"></dd>
           </div>
+          <div>
+            <dt>Duplicatas no histórico</dt>
+            <dd id="review-history-duplicates"></dd>
+          </div>
+          <div>
+            <dt>Saldo informado pelo banco</dt>
+            <dd id="review-ledger"></dd>
+          </div>
         </dl>
+
+        <div class="review-form">
+          <label class="md-field" for="review-account-select">
+            <span class="md-field__label">Conta de destino</span>
+            <select id="review-account-select" class="md-select"></select>
+          </label>
+          <p id="review-account-note" class="supporting-text" hidden></p>
+
+          <section
+            id="review-account-decision"
+            class="review-account-decision"
+            aria-labelledby="review-register-title"
+            aria-describedby="review-register-description"
+            hidden
+          >
+            <div class="review-account-decision__copy">
+              <span class="md-chip md-chip--tonal">Conta não cadastrada</span>
+              <h3 id="review-register-title">Cadastrar esta conta?</h3>
+              <p id="review-register-description" class="supporting-text">
+                Cadastre a conta para guardar saldo, histórico e importações futuras neste
+                navegador.
+              </p>
+            </div>
+
+            <div
+              class="review-choice"
+              role="radiogroup"
+              aria-labelledby="review-register-title"
+              aria-describedby="review-register-description"
+            >
+              <label class="review-choice__option" for="review-register-yes">
+                <input
+                  id="review-register-yes"
+                  type="radio"
+                  name="review-register-account"
+                  value="yes"
+                  checked
+                />
+                <span class="review-choice__text">
+                  <strong>Sim, cadastrar conta</strong>
+                  <small>Salva a conta, o saldo e as transações no histórico local.</small>
+                </span>
+              </label>
+              <label class="review-choice__option" for="review-register-no">
+                <input
+                  id="review-register-no"
+                  type="radio"
+                  name="review-register-account"
+                  value="no"
+                />
+                <span class="review-choice__text">
+                  <strong>Não, apenas visualizar</strong>
+                  <small>O extrato fica somente nesta sessão e não é salvo no histórico.</small>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <div id="review-new-account" class="review-new-account" hidden>
+            <label class="md-field" for="review-nickname">
+              <span class="md-field__label">Apelido da conta</span>
+              <input id="review-nickname" class="md-input" type="text" maxlength="60" />
+            </label>
+            <div class="form-grid form-grid--3">
+              <label class="md-field" for="review-bank">
+                <span class="md-field__label">Banco</span>
+                <input id="review-bank" class="md-input" type="text" maxlength="20" />
+              </label>
+              <label class="md-field" for="review-branch">
+                <span class="md-field__label">Agência</span>
+                <input id="review-branch" class="md-input" type="text" maxlength="20" />
+              </label>
+              <label class="md-field" for="review-account-number">
+                <span class="md-field__label">Conta</span>
+                <input id="review-account-number" class="md-input" type="text" maxlength="40" />
+              </label>
+            </div>
+            <label class="md-field" for="review-currency">
+              <span class="md-field__label">Moeda</span>
+              <input id="review-currency" class="md-input" type="text" maxlength="3" />
+            </label>
+          </div>
+
+          <div id="review-opening-fields" class="review-opening">
+            <div class="form-grid form-grid--2">
+              <label class="md-field" for="review-opening-balance">
+                <span class="md-field__label">Saldo inicial (opcional)</span>
+                <input
+                  id="review-opening-balance"
+                  class="md-input"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="0,00"
+                />
+              </label>
+              <label class="md-field" for="review-opening-date">
+                <span class="md-field__label">Data do saldo</span>
+                <input id="review-opening-date" class="md-input" type="date" />
+              </label>
+            </div>
+            <p id="review-balance-hint" class="supporting-text"></p>
+          </div>
+        </div>
 
         <div class="review-warnings">
           <h3>Avisos</h3>
           <ul id="review-warnings"></ul>
         </div>
 
-        <label class="md-checkbox">
-          <input id="review-remember" type="checkbox" />
-          <span>Lembrar este extrato neste navegador</span>
-        </label>
-        <p class="supporting-text">
-          O armazenamento é local e pode ser apagado a qualquer momento.
+        <div id="review-save-options" class="review-save-options">
+          <label id="review-remember-row" class="md-checkbox">
+            <input id="review-remember" type="checkbox" checked />
+            <span>Salvar importação e transações no histórico</span>
+          </label>
+          <label id="review-save-raw-row" class="md-checkbox">
+            <input id="review-save-raw" type="checkbox" />
+            <span>Guardar também o arquivo OFX original</span>
+          </label>
+        </div>
+        <p id="review-persistence-note" class="supporting-text">
+          Tudo fica neste navegador. Você pode excluir uma importação ou todos os dados depois.
         </p>
 
         <div class="md-dialog__actions">
           <button id="review-cancel" class="md-button md-button--text" type="button">
             Trocar arquivo
           </button>
-          <button id="review-confirm" class="md-button md-button--filled" type="button" autofocus>
+          <button id="review-confirm" class="md-button md-button--filled" type="button">
             Abrir painel
           </button>
         </div>
@@ -889,6 +1079,10 @@
           <div>
             <dt>Tipo OFX</dt>
             <dd id="detail-type"></dd>
+          </div>
+          <div>
+            <dt>Conta</dt>
+            <dd id="detail-account"></dd>
           </div>
         </dl>
 
@@ -972,6 +1166,127 @@
             type="button"
           >
             Apagar
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      id="account-dialog"
+      class="md-dialog"
+      aria-labelledby="account-dialog-title"
+      aria-describedby="account-dialog-description"
+    >
+      <div class="md-dialog__content">
+        <div class="md-dialog__header md-dialog__header--row">
+          <div>
+            <h2 id="account-dialog-title">Nova conta</h2>
+            <p id="account-dialog-description" class="supporting-text">
+              A conta reúne importações, saldos e transações ao longo do tempo.
+            </p>
+          </div>
+          <button
+            id="account-dialog-close"
+            class="md-icon-button md-dialog__close"
+            type="button"
+            aria-label="Fechar conta"
+            title="Fechar"
+          >
+            <svg class="md-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div class="form-grid form-grid--2">
+          <label class="md-field" for="account-nickname">
+            <span class="md-field__label">Apelido</span>
+            <input
+              id="account-nickname"
+              class="md-input"
+              type="text"
+              maxlength="60"
+              placeholder="Conta corrente"
+              autofocus
+            />
+          </label>
+          <label class="md-field" for="account-currency">
+            <span class="md-field__label">Moeda</span>
+            <input id="account-currency" class="md-input" type="text" maxlength="3" />
+          </label>
+        </div>
+        <div class="form-grid form-grid--3">
+          <label class="md-field" for="account-bank">
+            <span class="md-field__label">Banco</span>
+            <input id="account-bank" class="md-input" type="text" maxlength="20" />
+          </label>
+          <label class="md-field" for="account-branch">
+            <span class="md-field__label">Agência</span>
+            <input id="account-branch" class="md-input" type="text" maxlength="20" />
+          </label>
+          <label class="md-field" for="account-number">
+            <span class="md-field__label">Conta</span>
+            <input id="account-number" class="md-input" type="text" maxlength="40" />
+          </label>
+        </div>
+
+        <div id="account-balance-section">
+          <div class="form-grid form-grid--2">
+            <label class="md-field" for="account-balance">
+              <span id="account-balance-label" class="md-field__label">Saldo inicial</span>
+              <input
+                id="account-balance"
+                class="md-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="0,00"
+              />
+            </label>
+            <label class="md-field" for="account-balance-date">
+              <span class="md-field__label">Data do saldo</span>
+              <input id="account-balance-date" class="md-input" type="date" />
+            </label>
+          </div>
+          <p id="account-balance-hint" class="supporting-text"></p>
+        </div>
+
+        <div class="md-dialog__actions">
+          <button id="account-cancel" class="md-button md-button--text" type="button">
+            Cancelar
+          </button>
+          <button id="account-save" class="md-button md-button--filled" type="button">
+            Salvar conta
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      id="ledger-confirm-dialog"
+      class="md-dialog md-dialog--compact"
+      aria-labelledby="ledger-confirm-title"
+      aria-describedby="ledger-confirm-message"
+    >
+      <div class="md-dialog__content">
+        <h2 id="ledger-confirm-title">Confirmar</h2>
+        <p id="ledger-confirm-message" class="supporting-text"></p>
+        <div class="md-dialog__actions">
+          <button
+            id="ledger-confirm-cancel"
+            class="md-button md-button--text"
+            type="button"
+            autofocus
+          >
+            Cancelar
+          </button>
+          <button
+            id="ledger-confirm-accept"
+            class="md-button md-button--filled md-button--danger"
+            type="button"
+          >
+            Confirmar
           </button>
         </div>
       </div>

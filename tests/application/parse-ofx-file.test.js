@@ -58,6 +58,36 @@ describe('ParseOfxFile', () => {
     expect(repository.all()).toHaveLength(2);
   });
 
+  it('inclui hash e tamanho do arquivo no resultado', async () => {
+    const useCase = new ParseOfxFile({ parser: parserReturning(validPayload) });
+    const file = {
+      name: 'extrato.ofx',
+      size: 12,
+      arrayBuffer: jest.fn().mockResolvedValue(new TextEncoder().encode('conteúdo ofx').buffer),
+    };
+
+    const result = await useCase.execute(file);
+
+    expect(result.fileName).toBe('extrato.ofx');
+    expect(result.fileSize).toBe(12);
+    expect(result.fileHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.rawContent).toBeInstanceOf(ArrayBuffer);
+  });
+
+  it('preserva o saldo contábil do parser', async () => {
+    const payload = {
+      ...validPayload,
+      ledgerBalance: 799.5,
+      ledgerDate: new Date('2024-01-31T00:00:00.000Z'),
+    };
+    const useCase = new ParseOfxFile({ parser: parserReturning(payload) });
+
+    const result = await useCase.execute(ofxFile());
+
+    expect(result.ledgerBalance).toBe(799.5);
+    expect(result.ledgerDate.toISOString()).toBe('2024-01-31T00:00:00.000Z');
+  });
+
   it('remove duplicatas pelo FITID e informa a quantidade', async () => {
     const payload = {
       ...validPayload,
