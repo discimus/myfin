@@ -74,7 +74,7 @@ export function recordMerchantCategory(memory, merchant, categoryId) {
     return memory;
   }
 
-  if (categoryId === 'transfer' || categoryId === 'refund') {
+  if (categoryId === 'transfer' || categoryId === 'refund' || categoryId === 'investments') {
     return memory;
   }
 
@@ -144,6 +144,7 @@ export function suggestMerchantCategory(memory, merchant) {
  *   confidence: number,
  *   evidence: string,
  *   occurrences: number,
+ *   total: number,
  *   similarity: number
  * }|null}
  */
@@ -156,15 +157,15 @@ function buildSuggestion(entry, similarity) {
   }
 
   const total = ranked.reduce((accumulator, [, value]) => accumulator + value, 0);
-  const share = count / total;
-  const base = similarity === 1 ? 0.95 : 0.6 + 0.35 * similarity;
-  const confidence = Math.min(0.99, base * (0.6 + 0.4 * share));
+  const base = (count + 1) / (total + 2);
+  const confidence = similarity === 1 ? base : similarity * base;
 
   return {
     categoryId,
     confidence: roundConfidence(confidence),
     evidence: entry.label,
     occurrences: count,
+    total,
     similarity: roundConfidence(similarity),
   };
 }
@@ -259,5 +260,5 @@ function totalCount(entry) {
  * @returns {number}
  */
 function roundConfidence(value) {
-  return Math.round(value * 100) / 100;
+  return Math.round(value * 1000) / 1000;
 }

@@ -15,6 +15,14 @@ export class PreferencesRepository {
     throw new Error('PreferencesRepository.deleteOverride não implementado.');
   }
 
+  /**
+   * @param {Record<string, Object>} _overrides
+   * @returns {Record<string, Object>}
+   */
+  setOverrides(_overrides) {
+    throw new Error('PreferencesRepository.setOverrides não implementado.');
+  }
+
   getRules() {
     throw new Error('PreferencesRepository.getRules não implementado.');
   }

@@ -59,6 +59,18 @@ export class ClassifyTransactions {
         inferred.source !== 'custom-rule'
           ? suggestMerchantCategory(memory, transaction.merchant || normalizedMerchant)
           : null;
+      const memoryCandidate =
+        !hasCategoryOverride &&
+        inferred.source !== 'refund' &&
+        inferred.source !== 'transfer' &&
+        inferred.source !== 'custom-rule' &&
+        isCategoryCompatible(memorySuggestion?.categoryId, transaction.amount)
+          ? memorySuggestion
+          : null;
+      const useMemory =
+        memoryCandidate && memoryCandidate.categoryId !== inferred.categoryId
+          ? memoryCandidate
+          : null;
 
       let categoryId = inferred.categoryId;
       let categorySource = normalizeSource(inferred.source);
@@ -70,16 +82,19 @@ export class ClassifyTransactions {
         categorySource = 'user';
         categoryConfidence = 1;
         categoryEvidence = null;
-      } else if (
-        memorySuggestion &&
-        isCategoryCompatible(memorySuggestion.categoryId, transaction.amount)
-      ) {
-        categoryId = memorySuggestion.categoryId;
+      } else if (useMemory && isAutoMemory(useMemory)) {
+        categoryId = useMemory.categoryId;
         categorySource = 'memory';
-        categoryConfidence = memorySuggestion.confidence;
-        categoryEvidence = memorySuggestion.evidence;
+        categoryConfidence = useMemory.confidence;
+        categoryEvidence = useMemory.evidence;
+      } else if (useMemory && useMemory.confidence >= 0.6) {
+        categoryId = useMemory.categoryId;
+        categorySource = 'suggestion';
+        categoryConfidence = useMemory.confidence;
+        categoryEvidence = useMemory.evidence;
       }
 
+      const isInvestment = categoryId === 'investments';
       const isTransfer =
         override && Object.prototype.hasOwnProperty.call(override, 'isTransfer')
           ? Boolean(override.isTransfer)
@@ -98,6 +113,7 @@ export class ClassifyTransactions {
         merchant: normalizedMerchant,
         isTransfer,
         isRefund,
+        isInvestment,
         excluded,
         categorySource,
         categoryConfidence,
@@ -109,7 +125,7 @@ export class ClassifyTransactions {
 
 /**
  * @param {string|null} source
- * @returns {'user'|'rule'|'memory'|'fallback'|'refund'|'transfer'|null}
+ * @returns {'user'|'rule'|'memory'|'suggestion'|'fallback'|'refund'|'transfer'|null}
  */
 function normalizeSource(source) {
   if (source === 'custom-rule' || source === 'default-rule') {
@@ -121,4 +137,16 @@ function normalizeSource(source) {
   }
 
   return null;
+}
+
+/**
+ * Auto-aplicação só com evidência estatística forte.
+ *
+ * @param {{ confidence: number, total: number, similarity: number }} suggestion
+ * @returns {boolean}
+ */
+function isAutoMemory(suggestion) {
+  const minimumSample = suggestion.similarity === 1 ? 5 : 8;
+
+  return suggestion.confidence >= 0.95 && suggestion.total >= minimumSample;
 }

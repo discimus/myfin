@@ -29,6 +29,9 @@ export class DashboardPresenter {
    *     incomeDelta: HTMLElement,
    *     expenseDelta: HTMLElement,
    *     balanceDelta: HTMLElement,
+   *     totalInvested: HTMLElement,
+   *     investmentCount: HTMLElement,
+   *     investmentDelta: HTMLElement,
    *     flowCanvas: HTMLCanvasElement,
    *     flowDescription: HTMLElement,
    *     flowEmpty: HTMLElement,
@@ -159,6 +162,19 @@ export class DashboardPresenter {
       summary.transactionCount === 1 ? 'transação' : 'transações'
     }`;
 
+    const netInvested = Number.isFinite(summary.netInvested) ? summary.netInvested : 0;
+    const investmentCount = Number.isInteger(summary.investmentCount) ? summary.investmentCount : 0;
+
+    if (netInvested !== 0) {
+      this.#elements.balanceCount.textContent += ' · antes de investimentos';
+    }
+
+    this.#elements.totalInvested.textContent = formatCurrency(netInvested, currency);
+    this.#elements.investmentCount.textContent = `${formatInteger(investmentCount)} ${
+      investmentCount === 1 ? 'movimento' : 'movimentos'
+    }`;
+    this.#elements.balanceCard.title = netInvested !== 0 ? 'Saldo antes de investimentos' : '';
+
     const balanceState =
       summary.balance > 0 ? 'is-positive' : summary.balance < 0 ? 'is-negative' : 'is-neutral';
     this.#elements.balanceCard.classList.remove('is-positive', 'is-negative', 'is-neutral');
@@ -173,6 +189,11 @@ export class DashboardPresenter {
       invert: true,
     });
     this.#renderDelta(this.#elements.balanceDelta, summary.balance, dashboard, {
+      currency,
+      invert: false,
+      absolute: true,
+    });
+    this.#renderDelta(this.#elements.investmentDelta, netInvested, dashboard, {
       currency,
       invert: false,
       absolute: true,
@@ -200,7 +221,11 @@ export class DashboardPresenter {
         ? dashboard.previousSummary.balance
         : element === this.#elements.incomeDelta
           ? dashboard.previousSummary.totalIncome
-          : dashboard.previousSummary.netExpenses;
+          : element === this.#elements.investmentDelta
+            ? Number.isFinite(dashboard.previousSummary.netInvested)
+              ? dashboard.previousSummary.netInvested
+              : 0
+            : dashboard.previousSummary.netExpenses;
 
     if (previous === 0) {
       element.textContent = current === 0 ? 'Sem movimento' : 'Sem base anterior';

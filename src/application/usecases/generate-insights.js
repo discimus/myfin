@@ -142,6 +142,26 @@ export class GenerateInsights {
       });
     }
 
+    const netInvested = Number.isFinite(summary.netInvested) ? summary.netInvested : 0;
+
+    if (netInvested !== 0) {
+      const investmentRate = Number.isFinite(summary.investmentRate) ? summary.investmentRate : 0;
+      const rateLabel =
+        netInvested > 0 && investmentRate > 0 ? ` (${formatPercent(investmentRate)} da renda)` : '';
+
+      insights.push({
+        id: 'investments',
+        priority: 55,
+        tone: netInvested > 0 ? 'positive' : 'neutral',
+        title: netInvested > 0 ? 'Investido no período' : 'Resgates de investimentos',
+        message:
+          netInvested > 0
+            ? `Você direcionou ${formatCurrency(netInvested, currency)} para investimentos${rateLabel}.`
+            : `Você resgatou ${formatCurrency(Math.abs(netInvested), currency)} de investimentos no período.`,
+        action: null,
+      });
+    }
+
     const uncategorized = transactions.filter(
       (transaction) =>
         !transaction.isTransfer &&

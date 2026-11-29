@@ -281,6 +281,8 @@ export class Chart {
     const expenseFlows = flows.filter((flow) => expenseKeys.has(flow.to));
     const expenses = expenseFlows.reduce((accumulator, flow) => accumulator + flow.flow, 0);
     const savings = flows.find((flow) => flow.to === 'out:savings')?.flow ?? 0;
+    const investments = flows.find((flow) => flow.to === 'out:investments')?.flow ?? 0;
+    const redemptions = flows.find((flow) => flow.from === 'in:redemptions')?.flow ?? 0;
 
     const extras = [];
 
@@ -310,6 +312,14 @@ export class Chart {
 
     if (savings > 0) {
       parts.push(`economia de ${formatCurrency(savings, this.#currency)}`);
+    }
+
+    if (investments > 0) {
+      parts.push(`investimentos de ${formatCurrency(investments, this.#currency)}`);
+    }
+
+    if (redemptions > 0) {
+      parts.push(`resgates de ${formatCurrency(redemptions, this.#currency)}`);
     }
 
     return `${parts.join('; ')}.`;

@@ -3,6 +3,7 @@ import { getCategoryLabel, normalizeText } from '../../core/domain/category.js';
 const TYPE_PREDICATES = {
   income: (transaction) => transaction.countsAsIncome,
   expense: (transaction) => transaction.countsAsExpense,
+  investment: (transaction) => transaction.countsAsInvestment,
   transfer: (transaction) => transaction.isTransfer,
   refund: (transaction) => transaction.countsAsRefund,
 };
@@ -92,6 +93,24 @@ function createComparator(sort) {
 
   if (sort === 'amount-asc') {
     return (first, second) => Math.abs(first.amount) - Math.abs(second.amount);
+  }
+
+  if (sort === 'description-asc' || sort === 'description-desc') {
+    const direction = sort === 'description-asc' ? 1 : -1;
+
+    return (first, second) =>
+      direction * first.description.localeCompare(second.description, 'pt-BR');
+  }
+
+  if (sort === 'category-asc' || sort === 'category-desc') {
+    const direction = sort === 'category-asc' ? 1 : -1;
+
+    return (first, second) =>
+      direction *
+      getCategoryLabel(first.categoryId).localeCompare(
+        getCategoryLabel(second.categoryId),
+        'pt-BR',
+      );
   }
 
   return (first, second) => second.isoDate.localeCompare(first.isoDate);

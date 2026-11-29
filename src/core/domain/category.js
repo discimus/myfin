@@ -6,6 +6,7 @@
 export const CATEGORY_KIND = Object.freeze({
   income: 'income',
   expense: 'expense',
+  investment: 'investment',
   transfer: 'transfer',
   refund: 'refund',
 });
@@ -27,6 +28,7 @@ export const CATEGORIES = Object.freeze([
   { id: 'cash', label: 'Saques', kind: CATEGORY_KIND.expense },
   { id: 'credit-card', label: 'Cartão de crédito', kind: CATEGORY_KIND.expense },
   { id: 'shopping', label: 'Compras', kind: CATEGORY_KIND.expense },
+  { id: 'investments', label: 'Investimentos', kind: CATEGORY_KIND.investment },
   { id: 'refund', label: 'Estornos', kind: CATEGORY_KIND.refund },
   { id: 'transfer', label: 'Transferências', kind: CATEGORY_KIND.transfer },
 ]);
@@ -144,9 +146,10 @@ export const DEFAULT_RULES = Object.freeze([
     'rendimento',
     'dividendo',
     'juros sobre capital',
-    'cdb',
-    'tesouro direto',
+    'rendimento cdb',
+    'rendimento tesouro',
     'poupanca',
+    'cupom',
   ]),
   rule('freelance', ['freela', 'freelance', 'honorario', 'servico prestado']),
   rule('subscriptions', [
@@ -257,6 +260,22 @@ export const DEFAULT_RULES = Object.freeze([
     'passeio',
     'ingresso',
   ]),
+  rule('investments', [
+    'aporte',
+    'aplicacao',
+    'investimento',
+    'corretora',
+    'xp investimentos',
+    'nuinvest',
+    'rico investimentos',
+    'tesouro direto',
+    'cdb',
+    'lci',
+    'lca',
+    'fundo de investimento',
+    'previdencia',
+    'resgate',
+  ]),
 ]);
 
 /**
@@ -292,8 +311,12 @@ export function isCategoryCompatible(categoryId, amount) {
     return false;
   }
 
-  if (category.kind === CATEGORY_KIND.transfer || category.kind === CATEGORY_KIND.refund) {
+  if (category.kind === CATEGORY_KIND.transfer || category.kind === CATEGORY_KIND.investment) {
     return true;
+  }
+
+  if (category.kind === CATEGORY_KIND.refund) {
+    return amount > 0;
   }
 
   if (amount > 0) {

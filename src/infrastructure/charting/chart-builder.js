@@ -298,7 +298,7 @@ export class ChartBuilder {
    *     key: string,
    *     label: string,
    *     column: 0|1|2,
-   *     kind: 'income'|'refund'|'deficit'|'total'|'expense'|'savings'
+   *     kind: 'income'|'refund'|'investment'|'deficit'|'total'|'expense'|'savings'
    *   }>,
    *   flows: Array<{ from: string, to: string, flow: number }>,
    *   currency: string
@@ -388,7 +388,7 @@ export class ChartBuilder {
   }
 
   /**
-   * @param {'income'|'refund'|'deficit'|'total'|'expense'|'savings'} kind
+   * @param {'income'|'refund'|'investment'|'deficit'|'total'|'expense'|'savings'} kind
    * @returns {string}
    */
   #sankeyColor(kind) {
@@ -397,6 +397,8 @@ export class ChartBuilder {
         return this.#theme.income;
       case 'refund':
         return this.#theme.palette[6] ?? this.#theme.text;
+      case 'investment':
+        return this.#theme.palette[5] ?? this.#theme.palette[6] ?? this.#theme.text;
       case 'deficit':
         return this.#theme.palette[2] ?? this.#theme.text;
       case 'expense':

@@ -1,6 +1,7 @@
 import {
   getCategoryLabel,
   inferCategory,
+  isCategoryCompatible,
   normalizeMerchant,
   normalizeText,
 } from '../../src/core/domain/category.js';
@@ -58,6 +59,10 @@ describe('category helpers', () => {
     expect(
       inferCategory({ description: 'Salário ACME', amount: -100, type: 'DEBIT' }).categoryId,
     ).toBeNull();
+    expect(isCategoryCompatible('refund', -10)).toBe(false);
+    expect(isCategoryCompatible('refund', 10)).toBe(true);
+    expect(isCategoryCompatible('investments', -10)).toBe(true);
+    expect(isCategoryCompatible('investments', 10)).toBe(true);
   });
 
   it('ignora regra personalizada incompatível com o sinal', () => {
@@ -74,6 +79,19 @@ describe('category helpers', () => {
 
     expect(rule).toMatchObject({ source: 'default-rule', confidence: 0.8 });
     expect(fallback).toMatchObject({ source: 'fallback', confidence: 0.5 });
+  });
+
+  it('reconhece aportes e resgates de investimentos nos dois sentidos', () => {
+    expect(
+      inferCategory({ description: 'Aporte Tesouro Direto', amount: -500, type: 'DEBIT' })
+        .categoryId,
+    ).toBe('investments');
+    expect(
+      inferCategory({ description: 'Resgate CDB', amount: 120, type: 'CREDIT' }).categoryId,
+    ).toBe('investments');
+    expect(
+      inferCategory({ description: 'Rendimento CDB', amount: 12, type: 'CREDIT' }).categoryId,
+    ).toBe('investment-income');
   });
 
   it('retorna rótulo seguro para categoria desconhecida', () => {

@@ -88,10 +88,44 @@ describe('transaction-filter', () => {
     ]);
   });
 
+  it('ordena por descrição e categoria', () => {
+    expect(descriptions({ sort: 'description-asc' })[0]).toBe('Aluguel');
+    expect(descriptions({ sort: 'description-desc' })[0]).toBe('Sem categoria');
+    expect(descriptions({ sort: 'category-asc' })[0]).toBe('Estorno');
+  });
+
   it('reaproveita o índice de busca', () => {
     const index = buildSearchIndex(transactions);
 
     expect(descriptions({ query: 'mercado' }, index)).toEqual(['Mercado']);
     expect(buildSearchHaystack(transactions[0])).toContain('salario');
+  });
+
+  it('filtra investimentos sem misturar com despesas', () => {
+    const list = [
+      new Transaction({
+        amount: -300,
+        description: 'Aporte Tesouro Direto',
+        postedAt: '2024-01-10',
+        categoryId: 'investments',
+      }),
+      new Transaction({
+        amount: -50,
+        description: 'Mercado',
+        postedAt: '2024-01-11',
+        categoryId: 'groceries',
+      }),
+    ];
+
+    expect(
+      filterTransactions(list, { ...baseFilters, type: 'investment' }).map(
+        (transaction) => transaction.description,
+      ),
+    ).toEqual(['Aporte Tesouro Direto']);
+    expect(
+      filterTransactions(list, { ...baseFilters, type: 'expense' }).map(
+        (transaction) => transaction.description,
+      ),
+    ).toEqual(['Mercado']);
   });
 });

@@ -1,5 +1,6 @@
 import { AppError } from '../../core/errors.js';
 import { normalizeText } from '../../core/domain/category.js';
+import { recordMerchantCategory } from '../../core/domain/merchant-memory.js';
 import { formatDate } from '../../core/utils/date.js';
 import { formatInteger } from '../../core/utils/number.js';
 import { FileInput } from '../components/file-input.js';
@@ -115,6 +116,12 @@ export class MainView {
       onSelect: (transaction) =>
         this.#transactionDialog.open(transaction, this.#account?.currency ?? 'BRL'),
       onExport: (transactions) => this.#handleExport(transactions),
+      onCategoryChange: (transaction, categoryId) =>
+        this.#handleInlineCategoryChange(transaction, categoryId),
+      onToggleExcluded: (transaction) => this.#handleToggleExcluded(transaction),
+      onBulkCategory: (transactions, categoryId) =>
+        this.#handleBulkCategory(transactions, categoryId),
+      onBulkExclude: (transactions) => this.#handleBulkExclude(transactions),
     });
     this.#overviewInsights = new InsightsPanel({
       list: this.#elements.overviewInsightsList,
@@ -137,6 +144,8 @@ export class MainView {
     this.#transactionDialog = new TransactionDetailDialog({
       dialog: this.#elements.transactionDialog,
       elements: this.#elements.transactionDialogElements,
+      discardDialog: this.#elements.discardChangesDialog,
+      discardElements: this.#elements.discardChangesElements,
       onSave: (input) => this.#handleTransactionSave(input),
     });
     this.#importReview = new ImportReviewDialog({
@@ -164,6 +173,7 @@ export class MainView {
     this.#elements.clearData.addEventListener('click', this.#openClearDialog);
     this.#elements.clearDataCancel.addEventListener('click', this.#closeClearDialog);
     this.#elements.clearDataConfirm.addEventListener('click', this.#handleClearConfirm);
+    this.#elements.clearDataDialog.addEventListener('click', this.#handleClearDialogBackdrop);
   }
 
   /**
@@ -261,6 +271,9 @@ export class MainView {
       incomeDelta: this.#get('#income-delta'),
       expenseDelta: this.#get('#expense-delta'),
       balanceDelta: this.#get('#balance-delta'),
+      totalInvested: this.#get('#total-invested'),
+      investmentCount: this.#get('#investment-count'),
+      investmentDelta: this.#get('#investment-delta'),
       flowCanvas: this.#get('#flow-chart'),
       flowDescription: this.#get('#flow-description'),
       flowEmpty: this.#get('#flow-empty'),
@@ -284,15 +297,20 @@ export class MainView {
         sort: this.#get('#filter-sort'),
         clear: this.#get('#clear-filters'),
         chips: this.#get('#active-filters'),
-        body: this.#get('#transactions-body'),
         count: this.#get('#transactions-count'),
-        tableScroll: this.#get('.table-scroll'),
-        tableHint: this.#get('.table-hint'),
+        total: this.#get('#transactions-total'),
         exportButton: this.#get('#export-csv'),
-        pagination: this.#get('#table-pagination'),
-        pagePrev: this.#get('#page-prev'),
-        pageNext: this.#get('#page-next'),
-        pageInfo: this.#get('#page-info'),
+        list: this.#get('#transactions-list'),
+        tableHint: this.#get('.table-hint'),
+        paginationTop: this.#get('#transactions-pagination-top'),
+        paginationBottom: this.#get('#transactions-pagination-bottom'),
+        bulkBar: this.#get('#transactions-bulk'),
+        bulkCount: this.#get('#bulk-count'),
+        bulkCategory: this.#get('#bulk-category'),
+        bulkExclude: this.#get('#bulk-exclude'),
+        bulkExport: this.#get('#bulk-export'),
+        bulkSelectAll: this.#get('#bulk-select-all'),
+        bulkClear: this.#get('#bulk-clear'),
       },
       insightsList: this.#get('#insights-list'),
       insightsEmpty: this.#get('#insights-empty'),
@@ -310,6 +328,7 @@ export class MainView {
         remember: this.#get('#review-remember'),
         confirm: this.#get('#review-confirm'),
         cancel: this.#get('#review-cancel'),
+        close: this.#get('#review-close'),
       },
       transactionDialog: this.#get('#transaction-dialog'),
       transactionDialogElements: {
@@ -322,8 +341,14 @@ export class MainView {
         classificationHint: this.#get('#transaction-classification'),
         excluded: this.#get('#transaction-excluded'),
         applySimilar: this.#get('#transaction-apply-similar'),
+        close: this.#get('#transaction-close'),
         save: this.#get('#transaction-save'),
         cancel: this.#get('#transaction-cancel'),
+      },
+      discardChangesDialog: this.#get('#discard-changes-dialog'),
+      discardChangesElements: {
+        keep: this.#get('#discard-changes-keep'),
+        confirm: this.#get('#discard-changes-confirm'),
       },
       clearData: this.#get('#clear-data'),
       clearDataDialog: this.#get('#clear-data-dialog'),
@@ -544,6 +569,114 @@ export class MainView {
     this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  #handleInlineCategoryChange = (transaction, categoryId) => {
+    const excluded =
+      categoryId === 'transfer' ? true : transaction.isTransfer ? false : transaction.excluded;
+
+    this.#applyOverrideBatch({
+      transactions: [transaction],
+      patchFor: () => ({
+        categoryId,
+        isTransfer: categoryId === 'transfer',
+        isRefund: categoryId === 'refund',
+        excluded,
+      }),
+      message: categoryId ? 'Categoria atualizada.' : 'Categoria removida.',
+    });
+  };
+
+  #handleToggleExcluded = (transaction) => {
+    this.#applyOverrideBatch({
+      transactions: [transaction],
+      patchFor: () => ({ excluded: !transaction.excluded }),
+      message: transaction.excluded
+        ? 'Transação incluída no resumo.'
+        : 'Transação removida do resumo.',
+      recordMemory: false,
+    });
+  };
+
+  #handleBulkCategory = (transactions, categoryId) => {
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+      return;
+    }
+
+    this.#applyOverrideBatch({
+      transactions,
+      patchFor: (transaction, current) => ({
+        categoryId,
+        isTransfer: categoryId === 'transfer',
+        isRefund: categoryId === 'refund',
+        excluded:
+          categoryId === 'transfer'
+            ? true
+            : transaction.isTransfer
+              ? false
+              : (current.excluded ?? transaction.excluded),
+      }),
+      message: `${transactions.length} ${
+        transactions.length === 1 ? 'transação categorizada' : 'transações categorizadas'
+      }.`,
+    });
+  };
+
+  #handleBulkExclude = (transactions) => {
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+      return;
+    }
+
+    this.#applyOverrideBatch({
+      transactions,
+      patchFor: () => ({ excluded: true }),
+      message: `${transactions.length} ${
+        transactions.length === 1 ? 'transação fora do resumo' : 'transações fora do resumo'
+      }.`,
+      recordMemory: false,
+    });
+  };
+
+  /**
+   * Aplica overrides em lote, alimenta a memória de comerciante e oferece
+   * um único desfazer que restaura o estado anterior.
+   */
+  #applyOverrideBatch({ transactions, patchFor, message, recordMemory = true }) {
+    const previousOverrides = this.#preferencesRepository.getOverrides();
+    const previousMemory = this.#preferencesRepository.getMerchantMemory();
+    const nextOverrides = { ...previousOverrides };
+    let nextMemory = previousMemory;
+
+    for (const transaction of transactions) {
+      const current = nextOverrides[transaction.key] ?? {};
+      const patch = patchFor(transaction, current);
+      nextOverrides[transaction.key] = { ...current, ...patch };
+
+      if (recordMemory && patch.categoryId) {
+        nextMemory = recordMerchantCategory(
+          nextMemory,
+          transaction.merchant || transaction.description,
+          patch.categoryId,
+        );
+      }
+    }
+
+    this.#preferencesRepository.setOverrides(nextOverrides);
+    this.#preferencesRepository.setMerchantMemory(nextMemory);
+    this.#reclassify();
+    this.#rebuild(this.#periodSelector.getPeriod(), { resetFilters: false });
+    this.#announce(message);
+    this.#snackbar.show(message, {
+      actionLabel: 'Desfazer',
+      onAction: () => {
+        this.#preferencesRepository.setOverrides(previousOverrides);
+        this.#preferencesRepository.setMerchantMemory(previousMemory);
+        this.#reclassify();
+        this.#rebuild(this.#periodSelector.getPeriod(), { resetFilters: false });
+        this.#snackbar.show('Alteração desfeita.');
+      },
+      duration: 6000,
+    });
+  }
+
   #handleTransactionSave = ({
     transaction,
     categoryId,
@@ -641,6 +774,12 @@ export class MainView {
   #closeClearDialog = () => {
     if (this.#elements.clearDataDialog.open) {
       this.#elements.clearDataDialog.close();
+    }
+  };
+
+  #handleClearDialogBackdrop = (event) => {
+    if (event.target === this.#elements.clearDataDialog) {
+      this.#closeClearDialog();
     }
   };
 
@@ -783,6 +922,7 @@ export class MainView {
     this.#elements.clearData.removeEventListener('click', this.#openClearDialog);
     this.#elements.clearDataCancel.removeEventListener('click', this.#closeClearDialog);
     this.#elements.clearDataConfirm.removeEventListener('click', this.#handleClearConfirm);
+    this.#elements.clearDataDialog.removeEventListener('click', this.#handleClearDialogBackdrop);
     this.#dashboardPresenter.destroy();
     this.#chartBuilder.destroyAll();
   }

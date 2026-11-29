@@ -29,6 +29,7 @@ export function transactionsToCsv(transactions) {
     'Valor',
     'Transferência',
     'Estorno',
+    'Investimento',
   ];
   const rows = transactions.map((transaction) => [
     transaction.isoDate,
@@ -39,6 +40,7 @@ export function transactionsToCsv(transactions) {
     transaction.amount.toFixed(2),
     transaction.isTransfer ? 'sim' : 'não',
     transaction.isRefund ? 'sim' : 'não',
+    transaction.isInvestment ? 'sim' : 'não',
   ]);
 
   return [header, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\r\n');

@@ -93,6 +93,32 @@ describe('Transaction', () => {
     expect(reclassified.categorySource).toBe('memory');
   });
 
+  it('trata investimentos fora de receitas e despesas', () => {
+    const contribution = new Transaction({
+      amount: -300,
+      description: 'Aporte',
+      postedAt: '2024-01-01',
+      categoryId: 'investments',
+    });
+    const redemption = new Transaction({
+      amount: 50,
+      description: 'Resgate',
+      postedAt: '2024-01-02',
+      categoryId: 'investments',
+    });
+
+    expect(contribution.isInvestment).toBe(true);
+    expect(contribution.countsAsInvestment).toBe(true);
+    expect(contribution.countsAsExpense).toBe(false);
+    expect(contribution.countsAsIncome).toBe(false);
+    expect(redemption.countsAsInvestment).toBe(true);
+    expect(redemption.countsAsIncome).toBe(false);
+
+    const reclassified = contribution.withClassification({ categoryId: 'leisure' });
+    expect(reclassified.isInvestment).toBe(false);
+    expect(reclassified.countsAsExpense).toBe(true);
+  });
+
   it('respeita transferências, estornos e exclusões no resumo', () => {
     const transfer = new Transaction({
       amount: -500,

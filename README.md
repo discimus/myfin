@@ -19,14 +19,22 @@ orçamento acontecem localmente.
 - Categorização automática de comerciantes e regras editáveis pelo usuário.
 - Aprendizado local por comerciante: ao corrigir uma categoria, transações semelhantes
   passam a ser sugeridas com a mesma categoria, com a origem da decisão visível.
+- Sugestões estatísticas só são aplicadas automaticamente com confiança ≥ 95%; abaixo disso,
+  a categoria aparece com badge tracejado e um clique confirma.
+- Categoria de **Investimentos** para aportes e resgates, fora das despesas, com cartão
+  "Investido" e integração ao Sankey.
 - Tratamento separado de transferências e estornos, com possibilidade de reclassificação.
 - Abas de **Visão geral**, **Transações**, **Insights** e **Orçamento**.
-- Busca, filtros por categoria/tipo, ordenação e exportação CSV das transações filtradas.
+- Busca, filtros por categoria/tipo, ordenação por coluna e exportação CSV das transações
+  filtradas.
+- Listagem responsiva: tabela no desktop e lista agrupada por dia no mobile, com seleção em
+  lote, categorização inline por menu, atalhos de ação por linha e paginação com 10/20/50
+  itens por página.
 - Detalhe da transação com edição de categoria, exclusão do resumo e aplicação a transações
   semelhantes.
 - Insights locais: variação de despesas, maior categoria, comerciante frequente, projeção
-  simples do mês em curso, taxa de poupança, recorrências (com custo anual), transações sem
-  categoria, média diária e maior despesa.
+  simples do mês em curso, valor investido, taxa de poupança, recorrências (com custo anual),
+  transações sem categoria, média diária e maior despesa.
 - Detecção heurística de despesas recorrentes e possíveis assinaturas.
 - Orçamento mensal por categoria, salvo localmente.
 - Dados de exemplo com um clique, abrindo o painel direto.
@@ -123,9 +131,12 @@ A classificação de transações segue esta precedência:
 4. regra padrão do catálogo;
 5. fallback pelo sinal da transação (entrada vira "Outras receitas").
 
-Categorias de receita e despesa não se misturam: a inferência respeita o sinal e as flags de
-transferência/estorno. A origem e a confiança da categoria ficam visíveis no detalhe da
-transação.
+A memória usa uma média posterior bayesiana `(k + 1) / (n + 2)`, onde `k` é o número de
+confirmações da categoria vencedora e `n` o total de confirmações do comerciante. Ela só é
+aplicada automaticamente com confiança ≥ 95% e amostra mínima; abaixo disso, vira uma
+sugestão provisória clicável. Categorias de receita, despesa e investimento não se misturam:
+a inferência respeita o sinal e as flags de transferência/estorno. A origem e a confiança da
+categoria ficam visíveis no detalhe da transação.
 
 Casos de uso principais:
 

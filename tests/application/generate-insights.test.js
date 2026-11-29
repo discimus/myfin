@@ -154,6 +154,36 @@ describe('GenerateInsights', () => {
     expect(insights.some((insight) => insight.id === 'month-projection')).toBe(false);
   });
 
+  it('destaca o valor investido no período', () => {
+    const transactions = [
+      transaction({
+        amount: 1000,
+        description: 'Salário',
+        date: '2024-01-05',
+        categoryId: 'salary',
+        type: 'CREDIT',
+      }),
+      transaction({
+        amount: -300,
+        description: 'Aporte Tesouro Direto',
+        date: '2024-01-10',
+        categoryId: 'investments',
+      }),
+    ];
+    const summary = FinancialSummary.fromTransactions(transactions);
+    const insights = useCase.execute({
+      transactions,
+      summary,
+      period: { from: '2024-01-01', to: '2024-01-31' },
+      today: new Date('2024-03-15T12:00:00Z'),
+    });
+    const investment = insights.find((insight) => insight.id === 'investments');
+
+    expect(investment.tone).toBe('positive');
+    expect(investment.message).toContain('300,00');
+    expect(investment.message).toContain('30%');
+  });
+
   it('omite comparação quando não há período anterior', () => {
     const summary = FinancialSummary.fromTransactions(currentTransactions);
     const insights = useCase.execute({

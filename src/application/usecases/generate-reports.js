@@ -18,7 +18,7 @@ const TREND_MONTHS = 6;
  * @property {string} key
  * @property {string} label
  * @property {0|1|2} column
- * @property {'income'|'refund'|'deficit'|'total'|'expense'|'savings'} kind
+ * @property {'income'|'refund'|'investment'|'deficit'|'total'|'expense'|'savings'} kind
  */
 
 /**
@@ -247,7 +247,13 @@ export class GenerateReports {
    * @returns {{
    *   nodes: SankeyNode[],
    *   flows: Array<{ from: string, to: string, flow: number }>,
-   *   totals: { income: number, expenses: number, refunds: number, savings: number }
+   *   totals: {
+   *     income: number,
+   *     expenses: number,
+   *     refunds: number,
+   *     invested: number,
+   *     savings: number
+   *   }
    * }}
    */
   #sankey(incomes, expenses, summary) {
@@ -269,12 +275,18 @@ export class GenerateReports {
     const refunds =
       Number.isFinite(summary?.totalRefunds) && summary.totalRefunds > 0 ? summary.totalRefunds : 0;
     const balance = Number.isFinite(summary?.balance) ? summary.balance : 0;
+    const netInvested = Number.isFinite(summary?.netInvested) ? summary.netInvested : 0;
+    const savings = balance - netInvested;
 
     if (refunds > 0) {
       sources.push({ key: 'in:refunds', label: 'Estornos', column: 0, kind: 'refund' });
     }
 
-    if (balance < 0) {
+    if (netInvested < 0) {
+      sources.push({ key: 'in:redemptions', label: 'Resgates', column: 0, kind: 'investment' });
+    }
+
+    if (savings < 0) {
       sources.push({ key: 'in:deficit', label: 'Saldo anterior', column: 0, kind: 'deficit' });
     }
 
@@ -286,7 +298,16 @@ export class GenerateReports {
       kind: 'expense',
     }));
 
-    if (balance > 0) {
+    if (netInvested > 0) {
+      targets.push({
+        key: 'out:investments',
+        label: 'Investimentos',
+        column: 2,
+        kind: 'investment',
+      });
+    }
+
+    if (savings > 0) {
       targets.push({ key: 'out:savings', label: 'Economia', column: 2, kind: 'savings' });
     }
 
@@ -296,14 +317,22 @@ export class GenerateReports {
       sourceValues.push(roundCurrency(refunds));
     }
 
-    if (balance < 0) {
-      sourceValues.push(roundCurrency(-balance));
+    if (netInvested < 0) {
+      sourceValues.push(roundCurrency(-netInvested));
+    }
+
+    if (savings < 0) {
+      sourceValues.push(roundCurrency(-savings));
     }
 
     const targetValues = [...expenseSeries.values];
 
-    if (balance > 0) {
-      targetValues.push(roundCurrency(balance));
+    if (netInvested > 0) {
+      targetValues.push(roundCurrency(netInvested));
+    }
+
+    if (savings > 0) {
+      targetValues.push(roundCurrency(savings));
     }
 
     const flows = [
@@ -328,7 +357,8 @@ export class GenerateReports {
         income: roundCurrency(sum(sourceValues.slice(0, incomeSeries.values.length))),
         expenses: roundCurrency(sum(targetValues.slice(0, expenseSeries.values.length))),
         refunds: roundCurrency(refunds),
-        savings: roundCurrency(balance),
+        invested: roundCurrency(netInvested),
+        savings: roundCurrency(savings),
       },
     };
   }

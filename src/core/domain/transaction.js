@@ -6,6 +6,7 @@ const CLASSIFICATION_SOURCES = new Set([
   'user',
   'rule',
   'memory',
+  'suggestion',
   'fallback',
   'refund',
   'transfer',
@@ -29,6 +30,7 @@ export class Transaction {
    *   merchant?: string|null,
    *   isTransfer?: boolean,
    *   isRefund?: boolean,
+   *   isInvestment?: boolean,
    *   excluded?: boolean,
    *   categorySource?: string|null,
    *   categoryConfidence?: number|null,
@@ -45,6 +47,7 @@ export class Transaction {
     merchant = null,
     isTransfer = false,
     isRefund = false,
+    isInvestment = false,
     excluded = false,
     categorySource = null,
     categoryConfidence = null,
@@ -82,6 +85,7 @@ export class Transaction {
       merchant === null || merchant === undefined || merchant === '' ? null : String(merchant);
     this.isTransfer = Boolean(isTransfer) || this.categoryId === 'transfer';
     this.isRefund = Boolean(isRefund);
+    this.isInvestment = Boolean(isInvestment) || this.categoryId === 'investments';
     this.excluded = Boolean(excluded) || this.isTransfer;
     this.categorySource = CLASSIFICATION_SOURCES.has(categorySource) ? categorySource : null;
     this.categoryConfidence = Number.isFinite(categoryConfidence)
@@ -117,15 +121,21 @@ export class Transaction {
   }
 
   get countsAsIncome() {
-    return this.amount > 0 && !this.isTransfer && !this.isRefund && !this.excluded;
+    return (
+      this.amount > 0 && !this.isTransfer && !this.isRefund && !this.isInvestment && !this.excluded
+    );
   }
 
   get countsAsExpense() {
-    return this.amount < 0 && !this.isTransfer && !this.excluded;
+    return this.amount < 0 && !this.isTransfer && !this.isInvestment && !this.excluded;
   }
 
   get countsAsRefund() {
     return this.amount > 0 && this.isRefund && !this.isTransfer && !this.excluded;
+  }
+
+  get countsAsInvestment() {
+    return this.isInvestment && !this.isTransfer && !this.excluded;
   }
 
   get absoluteAmount() {
@@ -153,6 +163,7 @@ export class Transaction {
    *   merchant?: string|null,
    *   isTransfer?: boolean,
    *   isRefund?: boolean,
+   *   isInvestment?: boolean,
    *   excluded?: boolean,
    *   categorySource?: string|null,
    *   categoryConfidence?: number|null,

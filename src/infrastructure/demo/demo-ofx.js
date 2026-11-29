@@ -53,6 +53,7 @@ function createDemoOfx() {
 
     add(day(9), 'DEBIT', scaled(-48.5), 'Uber');
     add(day(11), 'DEBIT', scaled(-287.3), 'Posto Shell');
+    add(day(12), 'DEBIT', -500, 'Aporte Tesouro Direto');
     add(day(18), 'DEBIT', scaled(-6.8), 'Metrô BH');
     add(day(14), 'DEBIT', scaled(-84.2), 'Drogaria São Paulo');
     add(day(19), 'DEBIT', scaled(-212.4), 'Amazon marketplace');

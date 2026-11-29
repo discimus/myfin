@@ -34,18 +34,27 @@ describe('merchant-memory', () => {
       categoryId: 'groceries',
       evidence: 'Supermercado Extra',
       occurrences: 3,
+      total: 3,
       similarity: 1,
     });
-    expect(suggestion.confidence).toBeGreaterThanOrEqual(0.9);
+    expect(suggestion.confidence).toBe(0.8);
+  });
+
+  it('chega a 95% com evidência suficiente', () => {
+    const memory = memoryWith('groceries', 18);
+    const suggestion = suggestMerchantCategory(memory, 'Supermercado Extra');
+
+    expect(suggestion.confidence).toBe(0.95);
+    expect(suggestion.total).toBe(18);
   });
 
   it('usa similaridade para variações de nome', () => {
-    const memory = memoryWith('groceries', 2);
+    const memory = memoryWith('groceries', 18);
     const suggestion = suggestMerchantCategory(memory, 'Supermercado Extra Centro');
 
     expect(suggestion?.categoryId).toBe('groceries');
     expect(suggestion.similarity).toBeLessThan(1);
-    expect(suggestion.confidence).toBeGreaterThan(0.8);
+    expect(suggestion.confidence).toBeGreaterThan(0.7);
   });
 
   it('não escolhe categoria em caso de empate', () => {
@@ -55,9 +64,10 @@ describe('merchant-memory', () => {
     expect(suggestMerchantCategory(memory, merchant)).toBeNull();
   });
 
-  it('ignora transferências, estornos e categorias desconhecidas', () => {
+  it('ignora transferências, estornos, investimentos e categorias desconhecidas', () => {
     expect(recordMerchantCategory({}, merchant, 'transfer')).toEqual({});
     expect(recordMerchantCategory({}, merchant, 'refund')).toEqual({});
+    expect(recordMerchantCategory({}, merchant, 'investments')).toEqual({});
     expect(recordMerchantCategory({}, merchant, 'inexistente')).toEqual({});
   });
 

@@ -9,8 +9,12 @@ import { createOption } from '../dom.js';
 export class TransactionDetailDialog {
   #dialog;
   #elements;
+  #discardDialog;
+  #discardElements;
   #onSave;
   #transaction = null;
+  #initial = null;
+  #discardResolver = null;
 
   /**
    * @param {{
@@ -25,8 +29,14 @@ export class TransactionDetailDialog {
    *     classificationHint: HTMLElement,
    *     excluded: HTMLInputElement,
    *     applySimilar: HTMLInputElement,
+   *     close: HTMLButtonElement,
    *     save: HTMLButtonElement,
    *     cancel: HTMLButtonElement
+   *   },
+   *   discardDialog: HTMLDialogElement,
+   *   discardElements: {
+   *     keep: HTMLButtonElement,
+   *     confirm: HTMLButtonElement
    *   },
    *   onSave: (input: {
    *     transaction: import('../../core/domain/transaction.js').Transaction,
@@ -38,14 +48,22 @@ export class TransactionDetailDialog {
    *   }) => void
    * }} options
    */
-  constructor({ dialog, elements, onSave }) {
+  constructor({ dialog, elements, discardDialog, discardElements, onSave }) {
     this.#dialog = dialog;
     this.#elements = elements;
+    this.#discardDialog = discardDialog;
+    this.#discardElements = discardElements;
     this.#onSave = onSave;
     this.#elements.save.addEventListener('click', this.#handleSave);
     this.#elements.cancel.addEventListener('click', this.close);
+    this.#elements.close.addEventListener('click', this.#handleCloseRequest);
     this.#elements.category.addEventListener('change', this.#handleCategoryChange);
     this.#dialog.addEventListener('cancel', this.#handleCancel);
+    this.#dialog.addEventListener('click', this.#handleBackdropClick);
+    this.#discardElements.keep.addEventListener('click', this.#handleKeepEditing);
+    this.#discardElements.confirm.addEventListener('click', this.#handleDiscard);
+    this.#discardDialog.addEventListener('cancel', this.#handleDiscardCancel);
+    this.#discardDialog.addEventListener('click', this.#handleDiscardBackdropClick);
   }
 
   /**
@@ -72,6 +90,11 @@ export class TransactionDetailDialog {
     this.#elements.classificationHint.textContent = classificationHint(transaction);
     this.#elements.excluded.checked = transaction.excluded;
     this.#elements.applySimilar.checked = false;
+    this.#initial = {
+      categoryId: this.#elements.category.value,
+      excluded: this.#elements.excluded.checked,
+      applySimilar: this.#elements.applySimilar.checked,
+    };
 
     if (!this.#dialog.open) {
       this.#dialog.showModal();
@@ -80,9 +103,105 @@ export class TransactionDetailDialog {
 
   close = () => {
     this.#transaction = null;
+    this.#initial = null;
+
+    const resolve = this.#discardResolver;
+    this.#discardResolver = null;
+
+    if (this.#discardDialog.open) {
+      this.#discardDialog.close();
+    }
+
+    resolve?.(false);
 
     if (this.#dialog.open) {
       this.#dialog.close();
+    }
+  };
+
+  #isDirty() {
+    if (!this.#initial) {
+      return false;
+    }
+
+    return (
+      this.#elements.category.value !== this.#initial.categoryId ||
+      this.#elements.excluded.checked !== this.#initial.excluded ||
+      this.#elements.applySimilar.checked !== this.#initial.applySimilar
+    );
+  }
+
+  #handleCloseRequest = () => {
+    void this.#requestClose();
+  };
+
+  async #requestClose() {
+    if (!this.#dialog.open) {
+      return;
+    }
+
+    if (!this.#isDirty()) {
+      this.close();
+      return;
+    }
+
+    if (this.#discardDialog.open) {
+      return;
+    }
+
+    const discard = await this.#askDiscard();
+
+    if (discard) {
+      this.close();
+    }
+  }
+
+  #askDiscard() {
+    this.#discardDialog.showModal();
+
+    return new Promise((resolve) => {
+      this.#discardResolver = resolve;
+    });
+  }
+
+  #resolveDiscard(result) {
+    if (!this.#discardDialog.open) {
+      return;
+    }
+
+    this.#discardDialog.close();
+    const resolve = this.#discardResolver;
+    this.#discardResolver = null;
+
+    if (!result) {
+      this.#elements.category.focus({ preventScroll: true });
+    }
+
+    resolve?.(result);
+  }
+
+  #handleKeepEditing = () => {
+    this.#resolveDiscard(false);
+  };
+
+  #handleDiscard = () => {
+    this.#resolveDiscard(true);
+  };
+
+  #handleDiscardCancel = (event) => {
+    event.preventDefault();
+    this.#resolveDiscard(false);
+  };
+
+  #handleDiscardBackdropClick = (event) => {
+    if (event.target === this.#discardDialog) {
+      this.#resolveDiscard(false);
+    }
+  };
+
+  #handleBackdropClick = (event) => {
+    if (event.target === this.#dialog) {
+      this.#handleCloseRequest();
     }
   };
 
@@ -92,10 +211,11 @@ export class TransactionDetailDialog {
   #renderCategoryOptions(transaction) {
     const transfer = CATEGORIES.find((category) => category.id === 'transfer');
     const refund = CATEGORIES.find((category) => category.id === 'refund');
+    const investments = CATEGORIES.find((category) => category.id === 'investments');
     const base =
       transaction.amount >= 0
-        ? [...INCOME_CATEGORIES, refund, transfer]
-        : [...EXPENSE_CATEGORIES, transfer];
+        ? [...INCOME_CATEGORIES, refund, transfer, investments]
+        : [...EXPENSE_CATEGORIES, transfer, investments];
     const known = new Set(base.map((category) => category.id));
 
     if (transaction.categoryId && !known.has(transaction.categoryId)) {
@@ -114,13 +234,13 @@ export class TransactionDetailDialog {
 
   #handleCancel = (event) => {
     event.preventDefault();
-    this.close();
+    this.#handleCloseRequest();
   };
 
   #handleCategoryChange = () => {
     if (this.#elements.category.value === 'transfer') {
       this.#elements.excluded.checked = true;
-    } else if (this.#transaction?.isTransfer) {
+    } else if (this.#transaction?.isTransfer || this.#transaction?.isInvestment) {
       this.#elements.excluded.checked = false;
     }
   };
@@ -148,8 +268,14 @@ export class TransactionDetailDialog {
   destroy() {
     this.#elements.save.removeEventListener('click', this.#handleSave);
     this.#elements.cancel.removeEventListener('click', this.close);
+    this.#elements.close.removeEventListener('click', this.#handleCloseRequest);
     this.#elements.category.removeEventListener('change', this.#handleCategoryChange);
     this.#dialog.removeEventListener('cancel', this.#handleCancel);
+    this.#dialog.removeEventListener('click', this.#handleBackdropClick);
+    this.#discardElements.keep.removeEventListener('click', this.#handleKeepEditing);
+    this.#discardElements.confirm.removeEventListener('click', this.#handleDiscard);
+    this.#discardDialog.removeEventListener('cancel', this.#handleDiscardCancel);
+    this.#discardDialog.removeEventListener('click', this.#handleDiscardBackdropClick);
   }
 }
 
@@ -174,6 +300,16 @@ function classificationHint(transaction) {
         : '';
 
       return `Sugerida a partir de transações anteriores.${evidence}${confidence}`;
+    }
+    case 'suggestion': {
+      const confidence = Number.isFinite(transaction.categoryConfidence)
+        ? `${Math.round(transaction.categoryConfidence * 100)}%`
+        : 'baixa';
+      const evidence = transaction.categoryEvidence
+        ? ` Comerciante semelhante: ${transaction.categoryEvidence}.`
+        : '';
+
+      return `Sugestão automática (${confidence}). Confirme ou escolha outra categoria.${evidence}`;
     }
     case 'fallback':
       return 'Categoria inferida pelo sinal da transação. Revise se necessário.';

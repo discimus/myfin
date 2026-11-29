@@ -22,7 +22,8 @@ export class ImportReviewDialog {
    *     warnings: HTMLElement,
    *     remember: HTMLInputElement,
    *     confirm: HTMLButtonElement,
-   *     cancel: HTMLButtonElement
+   *     cancel: HTMLButtonElement,
+   *     close: HTMLButtonElement
    *   },
    *   onConfirm: (input: { result: Object, remember: boolean }) => void,
    *   onCancel: () => void
@@ -35,7 +36,9 @@ export class ImportReviewDialog {
     this.#onCancel = onCancel;
     this.#elements.confirm.addEventListener('click', this.#handleConfirm);
     this.#elements.cancel.addEventListener('click', this.#handleCancel);
+    this.#elements.close.addEventListener('click', this.#handleCancel);
     this.#dialog.addEventListener('cancel', this.#handleNativeCancel);
+    this.#dialog.addEventListener('click', this.#handleBackdropClick);
   }
 
   /**
@@ -111,6 +114,12 @@ export class ImportReviewDialog {
     this.#handleCancel();
   };
 
+  #handleBackdropClick = (event) => {
+    if (event.target === this.#dialog) {
+      this.#handleCancel();
+    }
+  };
+
   close() {
     this.#pending = null;
 
@@ -122,6 +131,8 @@ export class ImportReviewDialog {
   destroy() {
     this.#elements.confirm.removeEventListener('click', this.#handleConfirm);
     this.#elements.cancel.removeEventListener('click', this.#handleCancel);
+    this.#elements.close.removeEventListener('click', this.#handleCancel);
     this.#dialog.removeEventListener('cancel', this.#handleNativeCancel);
+    this.#dialog.removeEventListener('click', this.#handleBackdropClick);
   }
 }

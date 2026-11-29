@@ -15,10 +15,10 @@ describe('transactionsToCsv', () => {
     const [header, row] = csv.split('\r\n');
 
     expect(header).toBe(
-      'Data,Descrição,Comerciante,Categoria,Tipo OFX,Valor,Transferência,Estorno',
+      'Data,Descrição,Comerciante,Categoria,Tipo OFX,Valor,Transferência,Estorno,Investimento',
     );
     expect(row).toBe(
-      '2024-01-10,"Mercado, ""Centro""",Mercado Centro,Mercado,DEBIT,-12.50,não,não',
+      '2024-01-10,"Mercado, ""Centro""",Mercado Centro,Mercado,DEBIT,-12.50,não,não,não',
     );
   });
 });

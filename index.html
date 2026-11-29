@@ -393,6 +393,24 @@
                   <span id="balance-delta" class="metric-delta">Sem comparação</span>
                 </div>
               </article>
+
+              <article class="md-card metric-card metric-card--investments">
+                <div class="metric-card__top">
+                  <span class="metric-card__icon" aria-hidden="true">
+                    <svg class="md-icon" viewBox="0 0 24 24">
+                      <path
+                        d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"
+                      />
+                    </svg>
+                  </span>
+                  <span class="metric-card__label">Investido</span>
+                </div>
+                <strong id="total-invested" class="metric-card__value">R$ 0,00</strong>
+                <div class="metric-card__footer">
+                  <span id="investment-count" class="metric-card__hint">0 movimentos</span>
+                  <span id="investment-delta" class="metric-delta">Sem comparação</span>
+                </div>
+              </article>
             </div>
           </section>
 
@@ -561,11 +579,13 @@
             <div>
               <h2 id="transactions-title">Transações</h2>
               <p class="section-heading__hint">
-                Busque, filtre e clique em uma linha para editar a categoria.
+                Busque, filtre e clique na categoria para alterar ou na linha para abrir os
+                detalhes.
               </p>
             </div>
             <div class="section-actions">
               <span id="transactions-count" class="md-chip" aria-live="polite"> 0 transações </span>
+              <span id="transactions-total" class="md-chip md-chip--tonal">Total R$ 0,00</span>
               <button id="export-csv" class="md-button md-button--outlined" type="button">
                 <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" />
@@ -602,6 +622,7 @@
                 <option value="all">Todos</option>
                 <option value="income">Receitas</option>
                 <option value="expense">Despesas</option>
+                <option value="investment">Investimentos</option>
                 <option value="transfer">Transferências</option>
                 <option value="refund">Estornos</option>
               </select>
@@ -614,6 +635,10 @@
                 <option value="date-asc">Data (mais antiga)</option>
                 <option value="amount-desc">Valor (maior)</option>
                 <option value="amount-asc">Valor (menor)</option>
+                <option value="description-asc">Descrição (A–Z)</option>
+                <option value="description-desc">Descrição (Z–A)</option>
+                <option value="category-asc">Categoria (A–Z)</option>
+                <option value="category-desc">Categoria (Z–A)</option>
               </select>
             </label>
 
@@ -624,34 +649,59 @@
 
           <div id="active-filters" class="filter-chips" hidden></div>
 
+          <div
+            id="transactions-bulk"
+            class="transactions-bulk"
+            hidden
+            role="region"
+            aria-label="Ações em lote"
+          >
+            <span
+              id="bulk-count"
+              class="transactions-bulk__count"
+              role="status"
+              aria-live="polite"
+            ></span>
+            <div class="transactions-bulk__actions">
+              <button id="bulk-category" class="md-button md-button--filled" type="button">
+                Categorizar
+              </button>
+              <button id="bulk-exclude" class="md-button md-button--text" type="button">
+                Fora do resumo
+              </button>
+              <button id="bulk-export" class="md-button md-button--text" type="button">
+                Exportar
+              </button>
+              <button id="bulk-select-all" class="md-button md-button--text" type="button"></button>
+              <button
+                id="bulk-clear"
+                class="md-icon-button"
+                type="button"
+                aria-label="Limpar seleção"
+                title="Limpar seleção"
+              >
+                <svg class="md-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="transactions-pagination-top" class="table-pagination" hidden></div>
+
           <div class="md-card md-card--outlined table-card">
             <div
-              class="table-scroll"
+              id="transactions-list"
+              class="table-scroll transactions-region"
               role="region"
               aria-labelledby="transactions-title"
               tabindex="0"
-            >
-              <table>
-                <caption class="visually-hidden">
-                  Transações do período, com data, valor, descrição e categoria.
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Data</th>
-                    <th scope="col" class="cell-amount">Valor</th>
-                    <th scope="col">Descrição</th>
-                    <th scope="col">Categoria</th>
-                  </tr>
-                </thead>
-                <tbody id="transactions-body"></tbody>
-              </table>
-            </div>
+            ></div>
           </div>
-          <div id="table-pagination" class="table-pagination" hidden>
-            <button id="page-prev" class="md-button md-button--text" type="button">Anterior</button>
-            <span id="page-info" class="table-pagination__info"></span>
-            <button id="page-next" class="md-button md-button--text" type="button">Próxima</button>
-          </div>
+
+          <div id="transactions-pagination-bottom" class="table-pagination" hidden></div>
           <p class="table-hint" hidden>Deslize a tabela para o lado para ver todas as colunas.</p>
         </section>
 
@@ -732,11 +782,26 @@
       aria-describedby="import-review-description"
     >
       <div class="md-dialog__content">
-        <div class="md-dialog__header">
-          <h2 id="import-review-title">Revisar importação</h2>
-          <p id="import-review-description" class="supporting-text">
-            Confira a conta, o período e os avisos antes de abrir o painel.
-          </p>
+        <div class="md-dialog__header md-dialog__header--row">
+          <div>
+            <h2 id="import-review-title">Revisar importação</h2>
+            <p id="import-review-description" class="supporting-text">
+              Confira a conta, o período e os avisos antes de abrir o painel.
+            </p>
+          </div>
+          <button
+            id="review-close"
+            class="md-icon-button md-dialog__close"
+            type="button"
+            aria-label="Fechar revisão"
+            title="Fechar"
+          >
+            <svg class="md-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
         </div>
 
         <dl class="review-grid">
@@ -790,7 +855,22 @@
     >
       <div class="md-dialog__content">
         <div class="sheet-handle" aria-hidden="true"></div>
-        <h2 id="transaction-dialog-title">Detalhes da transação</h2>
+        <div class="md-dialog__header md-dialog__header--row">
+          <h2 id="transaction-dialog-title">Detalhes da transação</h2>
+          <button
+            id="transaction-close"
+            class="md-icon-button md-dialog__close"
+            type="button"
+            aria-label="Fechar detalhes"
+            title="Fechar"
+          >
+            <svg class="md-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
+        </div>
 
         <div class="transaction-summary">
           <p id="detail-description" class="transaction-summary__description"></p>
@@ -834,6 +914,37 @@
           </button>
           <button id="transaction-save" class="md-button md-button--filled" type="button">
             Salvar
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      id="discard-changes-dialog"
+      class="md-dialog md-dialog--compact"
+      aria-labelledby="discard-changes-title"
+      aria-describedby="discard-changes-description"
+    >
+      <div class="md-dialog__content">
+        <h2 id="discard-changes-title">Descartar alterações?</h2>
+        <p id="discard-changes-description" class="supporting-text">
+          As alterações de categoria e resumo ainda não foram salvas.
+        </p>
+        <div class="md-dialog__actions">
+          <button
+            id="discard-changes-keep"
+            class="md-button md-button--text"
+            type="button"
+            autofocus
+          >
+            Continuar editando
+          </button>
+          <button
+            id="discard-changes-confirm"
+            class="md-button md-button--filled md-button--danger"
+            type="button"
+          >
+            Descartar
           </button>
         </div>
       </div>

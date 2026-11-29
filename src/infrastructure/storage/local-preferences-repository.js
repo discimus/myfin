@@ -74,6 +74,18 @@ export class LocalPreferencesRepository extends PreferencesRepository {
     return overrides;
   }
 
+  /**
+   * @param {Record<string, Object>} overrides
+   * @returns {Record<string, Object>}
+   */
+  setOverrides(overrides) {
+    const safe =
+      overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {};
+    this.#write(KEYS.overrides, safe);
+
+    return safe;
+  }
+
   getRules() {
     const value = this.#read(KEYS.rules, []);
 

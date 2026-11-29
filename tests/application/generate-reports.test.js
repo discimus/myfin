@@ -96,7 +96,7 @@ describe('GenerateReports', () => {
     expect(report.charts.sankey).toEqual({
       nodes: [],
       flows: [],
-      totals: { income: 0, expenses: 0, refunds: 0, savings: 0 },
+      totals: { income: 0, expenses: 0, refunds: 0, invested: 0, savings: 0 },
     });
     expect(report.charts.flowByDay).toEqual({
       labels: [],
@@ -184,6 +184,7 @@ describe('GenerateReports', () => {
         income: 175,
         expenses: 35,
         refunds: 0,
+        invested: 0,
         savings: 140,
       });
       expect(sankey.flows).toEqual([
@@ -229,11 +230,35 @@ describe('GenerateReports', () => {
         income: 1000,
         expenses: 100,
         refunds: 30,
+        invested: 0,
         savings: 930,
       });
       expect(sankey.flows).toContainEqual({ from: 'in:refunds', to: 'total', flow: 30 });
       expect(sumFlows(sankey.flows, 'to')).toBe(1030);
       expect(sumFlows(sankey.flows, 'from')).toBe(1030);
+    });
+
+    it('mostra investimentos como saída e reduz a economia disponível', () => {
+      const report = new GenerateReports().execute({
+        transactions: [
+          transaction(1000, 'Salário', '2024-01-02', 'CREDIT', 'salary'),
+          transaction(-200, 'Mercado', '2024-01-03', 'DEBIT', 'groceries'),
+          transaction(-300, 'Aporte Tesouro Direto', '2024-01-04', 'DEBIT', 'investments'),
+        ],
+      });
+      const { sankey } = report.charts;
+
+      expect(sankey.totals).toEqual({
+        income: 1000,
+        expenses: 200,
+        refunds: 0,
+        invested: 300,
+        savings: 500,
+      });
+      expect(sankey.flows).toContainEqual({ from: 'total', to: 'out:investments', flow: 300 });
+      expect(sankey.flows).toContainEqual({ from: 'total', to: 'out:savings', flow: 500 });
+      expect(sumFlows(sankey.flows, 'to')).toBe(1000);
+      expect(sumFlows(sankey.flows, 'from')).toBe(1000);
     });
 
     it('abre uma fonte de saldo anterior quando as despesas superam as receitas', () => {

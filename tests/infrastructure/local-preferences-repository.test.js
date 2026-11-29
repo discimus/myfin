@@ -32,6 +32,20 @@ describe('LocalPreferencesRepository', () => {
     expect(repository.getOverrides()).toEqual({});
   });
 
+  it('substitui overrides em lote', () => {
+    const repository = new LocalPreferencesRepository({ storage: new MemoryStorage() });
+
+    repository.setOverrides({
+      'tx:1': { categoryId: 'leisure' },
+      'tx:2': { excluded: true },
+    });
+
+    expect(repository.getOverrides()).toEqual({
+      'tx:1': { categoryId: 'leisure' },
+      'tx:2': { excluded: true },
+    });
+  });
+
   it('normaliza, substitui e limita regras', () => {
     const repository = new LocalPreferencesRepository({ storage: new MemoryStorage() });
 

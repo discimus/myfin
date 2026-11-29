@@ -76,6 +76,39 @@ describe('FinancialSummary', () => {
     expect(summary.transfers).toHaveLength(1);
   });
 
+  it('separa investimentos do resultado e calcula o valor investido', () => {
+    const summary = FinancialSummary.fromTransactions([
+      new Transaction({ amount: 1000, description: 'Salário', postedAt: '2024-01-05' }),
+      new Transaction({ amount: -200, description: 'Mercado', postedAt: '2024-01-06' }),
+      new Transaction({
+        amount: -300,
+        description: 'Aporte',
+        postedAt: '2024-01-10',
+        categoryId: 'investments',
+      }),
+      new Transaction({
+        amount: 50,
+        description: 'Resgate',
+        postedAt: '2024-01-20',
+        categoryId: 'investments',
+      }),
+    ]);
+
+    expect(summary.totalIncome).toBe(1000);
+    expect(summary.totalExpenses).toBe(200);
+    expect(summary.netExpenses).toBe(200);
+    expect(summary.balance).toBe(800);
+    expect(summary.investmentContributions).toBe(300);
+    expect(summary.investmentRedemptions).toBe(50);
+    expect(summary.netInvested).toBe(250);
+    expect(summary.available).toBe(550);
+    expect(summary.investmentRate).toBe(0.25);
+    expect(summary.investmentCount).toBe(2);
+    expect(summary.expenses).toHaveLength(1);
+    expect(summary.investments).toHaveLength(2);
+    expect(summary.investmentContributions + summary.investmentRedemptions).toBe(350);
+  });
+
   it('é imutável', () => {
     const summary = FinancialSummary.fromTransactions([transaction(1)]);
 

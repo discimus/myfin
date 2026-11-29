@@ -84,7 +84,24 @@ describe('ClassifyTransactions', () => {
     expect(result.categorySource).toBe('rule');
   });
 
-  it('usa a memória de comerciante quando não há regra', () => {
+  it('usa a memória de comerciante quando a evidência chega a 95%', () => {
+    const [result] = useCase.execute({
+      transactions: [transaction({ amount: -250, description: 'SUPERMERCADO EXTRA LTDA' })],
+      merchantMemory: {
+        'supermercado extra': {
+          label: 'Supermercado Extra',
+          counts: { shopping: 18 },
+        },
+      },
+    });
+
+    expect(result.categoryId).toBe('shopping');
+    expect(result.categorySource).toBe('memory');
+    expect(result.categoryConfidence).toBe(0.95);
+    expect(result.categoryEvidence).toBe('Supermercado Extra');
+  });
+
+  it('aplica provisoriamente uma memória abaixo de 95%', () => {
     const [result] = useCase.execute({
       transactions: [transaction({ amount: -250, description: 'SUPERMERCADO EXTRA LTDA' })],
       merchantMemory: {
@@ -96,8 +113,8 @@ describe('ClassifyTransactions', () => {
     });
 
     expect(result.categoryId).toBe('shopping');
-    expect(result.categorySource).toBe('memory');
-    expect(result.categoryConfidence).toBeGreaterThan(0.8);
+    expect(result.categorySource).toBe('suggestion');
+    expect(result.categoryConfidence).toBe(0.8);
     expect(result.categoryEvidence).toBe('Supermercado Extra');
   });
 
@@ -156,5 +173,22 @@ describe('ClassifyTransactions', () => {
     expect(refund.categoryId).toBe('refund');
     expect(transfer.isTransfer).toBe(true);
     expect(transfer.categoryId).toBe('transfer');
+  });
+
+  it('classifica aportes e resgates como investimentos', () => {
+    const [contribution, redemption] = useCase.execute({
+      transactions: [
+        transaction({ amount: -300, description: 'Aporte Tesouro Direto' }),
+        transaction({ amount: 120, description: 'Resgate CDB', type: 'CREDIT' }),
+      ],
+    });
+
+    expect(contribution.categoryId).toBe('investments');
+    expect(contribution.isInvestment).toBe(true);
+    expect(contribution.countsAsInvestment).toBe(true);
+    expect(contribution.countsAsExpense).toBe(false);
+    expect(redemption.categoryId).toBe('investments');
+    expect(redemption.countsAsInvestment).toBe(true);
+    expect(redemption.countsAsIncome).toBe(false);
   });
 });

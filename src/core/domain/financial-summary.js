@@ -4,7 +4,8 @@ import { normalizeCurrency } from '../utils/number.js';
 /**
  * Resumo financeiro calculado a partir de uma coleção de transações.
  * Receitas e despesas são expostas como valores positivos; estornos reduzem
- * a despesa líquida e transferências internas não entram no resultado.
+ * a despesa líquida, transferências internas não entram no resultado e
+ * investimentos são contabilizados à parte.
  */
 export class FinancialSummary {
   /**
@@ -28,6 +29,9 @@ export class FinancialSummary {
     let expenseCount = 0;
     let refundCount = 0;
     let transferCount = 0;
+    let investmentContributions = 0;
+    let investmentRedemptions = 0;
+    let investmentCount = 0;
 
     for (const transaction of this.transactions) {
       if (!Number.isFinite(transaction?.amount)) {
@@ -43,6 +47,14 @@ export class FinancialSummary {
       } else if (transaction.countsAsRefund) {
         totalRefunds += transaction.amount;
         refundCount += 1;
+      } else if (transaction.countsAsInvestment) {
+        if (transaction.amount < 0) {
+          investmentContributions += Math.abs(transaction.amount);
+        } else if (transaction.amount > 0) {
+          investmentRedemptions += transaction.amount;
+        }
+
+        investmentCount += 1;
       }
 
       if (transaction.isTransfer) {
@@ -55,10 +67,15 @@ export class FinancialSummary {
     this.totalRefunds = totalRefunds;
     this.netExpenses = totalExpenses - totalRefunds;
     this.balance = totalIncome - this.netExpenses;
+    this.investmentContributions = investmentContributions;
+    this.investmentRedemptions = investmentRedemptions;
+    this.netInvested = investmentContributions - investmentRedemptions;
+    this.available = this.balance - this.netInvested;
     this.incomeCount = incomeCount;
     this.expenseCount = expenseCount;
     this.refundCount = refundCount;
     this.transferCount = transferCount;
+    this.investmentCount = investmentCount;
     this.transactionCount = this.transactions.length;
 
     Object.freeze(this);
@@ -85,12 +102,20 @@ export class FinancialSummary {
     return this.totalIncome > 0 ? this.balance / this.totalIncome : 0;
   }
 
+  get investmentRate() {
+    return this.totalIncome > 0 ? this.netInvested / this.totalIncome : 0;
+  }
+
   get incomes() {
     return this.transactions.filter((transaction) => transaction.countsAsIncome);
   }
 
   get expenses() {
     return this.transactions.filter((transaction) => transaction.countsAsExpense);
+  }
+
+  get investments() {
+    return this.transactions.filter((transaction) => transaction.countsAsInvestment);
   }
 
   get refunds() {
@@ -108,12 +133,18 @@ export class FinancialSummary {
       totalRefunds: this.totalRefunds,
       netExpenses: this.netExpenses,
       balance: this.balance,
+      investmentContributions: this.investmentContributions,
+      investmentRedemptions: this.investmentRedemptions,
+      netInvested: this.netInvested,
+      available: this.available,
       incomeCount: this.incomeCount,
       expenseCount: this.expenseCount,
       refundCount: this.refundCount,
       transferCount: this.transferCount,
+      investmentCount: this.investmentCount,
       transactionCount: this.transactionCount,
       savingsRate: this.savingsRate,
+      investmentRate: this.investmentRate,
       currency: this.currency,
     };
   }
