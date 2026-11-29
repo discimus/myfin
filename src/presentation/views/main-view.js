@@ -421,9 +421,13 @@ export class MainView {
         date: this.#get('#detail-date'),
         type: this.#get('#detail-type'),
         account: this.#get('#detail-account'),
+        transferInfo: this.#get('#transaction-transfer-info'),
+        transferTarget: this.#get('#transaction-transfer-target'),
+        transferStatus: this.#get('#transaction-transfer-status'),
         category: this.#get('#transaction-category'),
         classificationHint: this.#get('#transaction-classification'),
         excluded: this.#get('#transaction-excluded'),
+        excludedLabel: this.#get('#transaction-excluded-label'),
         applySimilar: this.#get('#transaction-apply-similar'),
         close: this.#get('#transaction-close'),
         save: this.#get('#transaction-save'),
@@ -843,6 +847,7 @@ export class MainView {
       overrides: this.#preferencesRepository.getOverrides(),
       rules: this.#preferencesRepository.getRules(),
       merchantMemory: this.#preferencesRepository.getMerchantMemory(),
+      accounts: this.#accounts.map((account) => account.toJSON()),
     });
   }
 

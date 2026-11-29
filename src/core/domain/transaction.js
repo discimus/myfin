@@ -10,6 +10,7 @@ const CLASSIFICATION_SOURCES = new Set([
   'fallback',
   'refund',
   'transfer',
+  'account-transfer',
 ]);
 
 /** @typedef {'income'|'expense'|'neutral'} TransactionDirection */
@@ -36,7 +37,10 @@ export class Transaction {
    *   categoryConfidence?: number|null,
    *   categoryEvidence?: string|null,
    *   accountId?: string|null,
-   *   accountLabel?: string|null
+   *   accountLabel?: string|null,
+   *   transferTarget?: Object|null,
+   *   transferAccountId?: string|null,
+   *   transferAccountLabel?: string|null
    * }} input
    */
   constructor({
@@ -56,6 +60,9 @@ export class Transaction {
     categoryEvidence = null,
     accountId = null,
     accountLabel = null,
+    transferTarget = null,
+    transferAccountId = null,
+    transferAccountLabel = null,
   } = {}) {
     const parsedAmount = parseDecimal(amount);
 
@@ -105,6 +112,18 @@ export class Transaction {
       accountLabel === null || accountLabel === undefined || accountLabel === ''
         ? null
         : String(accountLabel);
+    this.transferTarget =
+      transferTarget && transferTarget.accountNumber ? Object.freeze({ ...transferTarget }) : null;
+    this.transferAccountId =
+      transferAccountId === null || transferAccountId === undefined || transferAccountId === ''
+        ? null
+        : String(transferAccountId);
+    this.transferAccountLabel =
+      transferAccountLabel === null ||
+      transferAccountLabel === undefined ||
+      transferAccountLabel === ''
+        ? null
+        : String(transferAccountLabel);
 
     Object.freeze(this);
   }
@@ -187,7 +206,10 @@ export class Transaction {
    *   categoryConfidence?: number|null,
    *   categoryEvidence?: string|null,
    *   accountId?: string|null,
-   *   accountLabel?: string|null
+   *   accountLabel?: string|null,
+   *   transferTarget?: Object|null,
+   *   transferAccountId?: string|null,
+   *   transferAccountLabel?: string|null
    * }} classification
    * @returns {Transaction}
    */
@@ -199,6 +221,9 @@ export class Transaction {
       categoryEvidence: this.categoryEvidence,
       accountId: this.accountId,
       accountLabel: this.accountLabel,
+      transferTarget: this.transferTarget,
+      transferAccountId: this.transferAccountId,
+      transferAccountLabel: this.transferAccountLabel,
       ...classification,
     });
   }

@@ -1431,8 +1431,19 @@ function buildMetaLabel(
     parts.push(`Sugestão ${Math.round(transaction.categoryConfidence * 100)}%`);
   }
 
-  if (transaction.excluded && !transaction.isTransfer) {
+  if (
+    transaction.excluded &&
+    (!transaction.isTransfer || transaction.categorySource === 'account-transfer')
+  ) {
     parts.push('Fora do resumo');
+  }
+
+  if (transaction.categorySource === 'account-transfer') {
+    parts.push(
+      transaction.transferAccountLabel
+        ? `Conta destino: ${transaction.transferAccountLabel}`
+        : 'Conta destino cadastrada',
+    );
   }
 
   if (Number.isFinite(runningBalance)) {

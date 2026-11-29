@@ -1086,6 +1086,14 @@
           </div>
         </dl>
 
+        <div id="transaction-transfer-info" class="transaction-transfer" hidden>
+          <div class="transaction-transfer__copy">
+            <span class="md-chip md-chip--tonal">Conta destino detectada</span>
+            <p id="transaction-transfer-target" class="supporting-text"></p>
+          </div>
+          <span id="transaction-transfer-status" class="md-chip"></span>
+        </div>
+
         <label class="md-field" for="transaction-category">
           <span class="md-field__label">Categoria</span>
           <select id="transaction-category" class="md-select" autofocus></select>
@@ -1094,7 +1102,7 @@
 
         <label class="md-checkbox">
           <input id="transaction-excluded" type="checkbox" />
-          <span>Não contar no resumo (transferência interna)</span>
+          <span id="transaction-excluded-label">Não contar no resumo (transferência interna)</span>
         </label>
 
         <label class="md-checkbox">

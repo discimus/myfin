@@ -461,6 +461,69 @@ test.describe('MyFin', () => {
     await expect(page.locator('#tip')).toBeVisible();
   });
 
+  test('ignora transferência quando a conta destino é cadastrada depois', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await expect(page.locator('#total-expenses')).toContainText('500,00');
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await page.locator('#new-account').click();
+    await page.locator('#account-nickname').fill('Poupança');
+    await page.locator('#account-bank').fill('001');
+    await page.locator('#account-branch').fill('655');
+    await page.locator('#account-number').fill('35462431-8');
+    await page.locator('#account-save').click();
+    await expect(page.locator('.account-card')).toHaveCount(2);
+
+    const sourceCard = page.locator('.account-card', { hasText: 'Ag. 1234' });
+    await sourceCard.getByRole('button', { name: 'Ver transações' }).click();
+
+    await expect(page.locator('#total-expenses')).toContainText('0,00');
+    const transferRow = page.locator('#transactions-body tr[data-key]', { hasText: 'TED' });
+    await expect(transferRow).toContainText('Transferências');
+    await expect(transferRow).toContainText('Fora do resumo');
+    await expect(transferRow).toContainText('Conta destino: Poupança');
+
+    await transferRow.click();
+    await expect(page.locator('#transaction-transfer-info')).toBeVisible();
+    await expect(page.locator('#transaction-transfer-target')).toContainText('Ag. 655');
+    await expect(page.locator('#transaction-transfer-status')).toContainText(
+      'Conta cadastrada: Poupança',
+    );
+    await expect(page.locator('#transaction-classification')).toContainText(
+      'ignorada automaticamente',
+    );
+    await expect(page.locator('#transaction-excluded')).toBeChecked();
+  });
+
+  test('permite ignorar manualmente uma transferência sem conta cadastrada', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+    await expect(page.locator('#total-expenses')).toContainText('500,00');
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    const transferRow = page.locator('#transactions-body tr[data-key]', { hasText: 'TED' });
+    await transferRow.click();
+
+    await expect(page.locator('#transaction-transfer-info')).toBeVisible();
+    await expect(page.locator('#transaction-transfer-status')).toContainText(
+      'Conta não cadastrada',
+    );
+    await expect(page.locator('#transaction-excluded')).not.toBeChecked();
+
+    await page.locator('#transaction-excluded').check();
+    await page.locator('#transaction-save').click();
+    await expect(page.locator('#total-expenses')).toContainText('0,00');
+    await expect(page.locator('#transactions-body')).toContainText('Fora do resumo');
+  });
+
   test('não cria overflow horizontal no mobile', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await importDemo(page);

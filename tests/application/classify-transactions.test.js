@@ -191,4 +191,136 @@ describe('ClassifyTransactions', () => {
     expect(redemption.countsAsInvestment).toBe(true);
     expect(redemption.countsAsIncome).toBe(false);
   });
+
+  describe('transferências com conta destino', () => {
+    const destination = {
+      id: 'acct-poupanca',
+      nickname: 'Poupança',
+      bankCode: '001',
+      branch: '655',
+      accountNumber: '35462431-8',
+    };
+
+    it('ignora automaticamente quando a conta destino está cadastrada', () => {
+      const [result] = useCase.execute({
+        transactions: [
+          transaction({
+            amount: -500,
+            description: 'TED Agência: 655 Conta: 35462431-8',
+            type: 'DEBIT',
+          }),
+        ],
+        accounts: [destination],
+      });
+
+      expect(result.categoryId).toBe('transfer');
+      expect(result.categorySource).toBe('account-transfer');
+      expect(result.isTransfer).toBe(true);
+      expect(result.excluded).toBe(true);
+      expect(result.countsAsExpense).toBe(false);
+      expect(result.transferAccountId).toBe('acct-poupanca');
+      expect(result.transferAccountLabel).toBe('Poupança');
+      expect(result.transferTarget).toMatchObject({
+        branch: '655',
+        accountNumber: '35462431-8',
+      });
+      expect(result.categoryEvidence).toContain('Poupança');
+    });
+
+    it('não ignora quando a conta destino não está cadastrada', () => {
+      const [result] = useCase.execute({
+        transactions: [
+          transaction({
+            amount: -500,
+            description: 'TED Agência: 655 Conta: 35462431-8',
+            type: 'DEBIT',
+          }),
+        ],
+        accounts: [],
+      });
+
+      expect(result.categoryId).toBeNull();
+      expect(result.isTransfer).toBe(false);
+      expect(result.excluded).toBe(false);
+      expect(result.transferAccountId).toBeNull();
+      expect(result.transferTarget).not.toBeNull();
+    });
+
+    it('usa conta isolada como fallback em contexto de transferência', () => {
+      const [result] = useCase.execute({
+        transactions: [
+          transaction({
+            amount: -500,
+            description: 'PIX para Conta: 35462431-8',
+            type: 'DEBIT',
+          }),
+        ],
+        accounts: [{ ...destination, branch: '' }],
+      });
+
+      expect(result.categorySource).toBe('account-transfer');
+      expect(result.transferAccountId).toBe('acct-poupanca');
+    });
+
+    it('não usa conta isolada sem contexto de transferência', () => {
+      const [result] = useCase.execute({
+        transactions: [
+          transaction({
+            amount: -500,
+            description: 'Pagamento Conta: 35462431-8',
+            type: 'DEBIT',
+          }),
+        ],
+        accounts: [destination],
+      });
+
+      expect(result.transferTarget).toBeNull();
+      expect(result.categoryId).toBeNull();
+      expect(result.excluded).toBe(false);
+    });
+
+    it('respeita o override manual acima do match automático', () => {
+      const original = transaction({
+        amount: -500,
+        description: 'TED Agência: 655 Conta: 35462431-8',
+        type: 'DEBIT',
+      });
+      const [result] = useCase.execute({
+        transactions: [original],
+        accounts: [destination],
+        overrides: {
+          [original.key]: {
+            categoryId: 'leisure',
+            isTransfer: false,
+            excluded: false,
+          },
+        },
+      });
+
+      expect(result.categoryId).toBe('leisure');
+      expect(result.categorySource).toBe('user');
+      expect(result.isTransfer).toBe(false);
+      expect(result.excluded).toBe(false);
+      expect(result.transferAccountId).toBe('acct-poupanca');
+    });
+
+    it('não casa com a própria conta de origem', () => {
+      const [result] = useCase.execute({
+        transactions: [
+          new Transaction({
+            amount: -500,
+            description: 'TED Agência: 655 Conta: 35462431-8',
+            postedAt: '2024-01-10',
+            type: 'DEBIT',
+            accountId: 'acct-poupanca',
+          }),
+        ],
+        accounts: [destination],
+      });
+
+      expect(result.categoryId).toBeNull();
+      expect(result.excluded).toBe(false);
+      expect(result.transferAccountId).toBeNull();
+    });
+  });
 });

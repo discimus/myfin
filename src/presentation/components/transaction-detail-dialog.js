@@ -1,4 +1,5 @@
 import { CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../../core/domain/category.js';
+import { formatTarget } from '../../core/domain/transfer-target.js';
 import { formatDate } from '../../core/utils/date.js';
 import { formatCurrency } from '../../core/utils/number.js';
 import { createOption } from '../dom.js';
@@ -26,9 +27,13 @@ export class TransactionDetailDialog {
    *     date: HTMLElement,
    *     type: HTMLElement,
    *     account: HTMLElement,
-   *     category: HTMLSelectElement,
-   *     classificationHint: HTMLElement,
-   *     excluded: HTMLInputElement,
++   *     transferInfo: HTMLElement,
++   *     transferTarget: HTMLElement,
++   *     transferStatus: HTMLElement,
+    *     category: HTMLSelectElement,
+    *     classificationHint: HTMLElement,
+    *     excluded: HTMLInputElement,
++   *     excludedLabel: HTMLElement,
    *     applySimilar: HTMLInputElement,
    *     close: HTMLButtonElement,
    *     save: HTMLButtonElement,
@@ -87,6 +92,11 @@ export class TransactionDetailDialog {
     this.#elements.date.textContent = formatDate(transaction.postedAt);
     this.#elements.type.textContent = transaction.type;
     this.#elements.account.textContent = transaction.accountLabel ?? 'Histórico local';
+    this.#renderTransferInfo(transaction);
+    this.#elements.excludedLabel.textContent =
+      transaction.transferTarget || transaction.isTransfer
+        ? 'Ignorar esta transferência no resumo'
+        : 'Não contar no resumo (transferência interna)';
     this.#renderCategoryOptions(transaction);
     this.#elements.category.value = transaction.categoryId ?? '';
     this.#elements.classificationHint.textContent = classificationHint(transaction);
@@ -210,6 +220,34 @@ export class TransactionDetailDialog {
   /**
    * @param {import('../../core/domain/transaction.js').Transaction} transaction
    */
+  #renderTransferInfo(transaction) {
+    const target = transaction.transferTarget;
+
+    if (!target) {
+      this.#elements.transferInfo.hidden = true;
+      this.#elements.transferTarget.textContent = '';
+      this.#elements.transferStatus.textContent = '';
+      this.#elements.transferStatus.className = 'md-chip';
+      return;
+    }
+
+    this.#elements.transferInfo.hidden = false;
+    this.#elements.transferTarget.textContent = formatTarget(target);
+
+    if (transaction.transferAccountId) {
+      this.#elements.transferStatus.className = 'md-chip md-chip--tonal';
+      this.#elements.transferStatus.textContent = `Conta cadastrada: ${
+        transaction.transferAccountLabel ?? transaction.transferAccountId
+      }`;
+    } else {
+      this.#elements.transferStatus.className = 'md-chip md-chip--warning';
+      this.#elements.transferStatus.textContent = 'Conta não cadastrada';
+    }
+  }
+
+  /**
+   * @param {import('../../core/domain/transaction.js').Transaction} transaction
+   */
   #renderCategoryOptions(transaction) {
     const transfer = CATEGORIES.find((category) => category.id === 'transfer');
     const refund = CATEGORIES.find((category) => category.id === 'refund');
@@ -317,6 +355,10 @@ function classificationHint(transaction) {
       return 'Categoria inferida pelo sinal da transação. Revise se necessário.';
     case 'refund':
       return 'Estorno identificado automaticamente.';
+    case 'account-transfer':
+      return transaction.categoryEvidence
+        ? `Transferência ignorada automaticamente: conta destino cadastrada (${transaction.categoryEvidence}).`
+        : 'Transferência ignorada automaticamente porque a conta destino está cadastrada.';
     case 'transfer':
       return 'Transferência identificada automaticamente.';
     default:

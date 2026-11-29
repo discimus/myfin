@@ -183,4 +183,23 @@ describe('Transaction', () => {
     expect(transaction.toJSON()).not.toHaveProperty('accountLabel');
     expect(transaction.withClassification({ categoryId: 'leisure' }).accountId).toBe('acct-1');
   });
+
+  it('guarda metadados de transferência apenas em runtime', () => {
+    const transaction = new Transaction({
+      amount: -500,
+      description: 'TED Agência: 655 Conta: 35462431-8',
+      postedAt: '2024-01-01',
+      transferTarget: { branch: '655', accountNumber: '35462431-8' },
+      transferAccountId: 'acct-2',
+      transferAccountLabel: 'Poupança',
+    });
+
+    expect(transaction.transferTarget).toEqual({ branch: '655', accountNumber: '35462431-8' });
+    expect(transaction.transferAccountLabel).toBe('Poupança');
+    expect(transaction.toJSON()).not.toHaveProperty('transferTarget');
+    expect(transaction.toJSON()).not.toHaveProperty('transferAccountId');
+    expect(transaction.withClassification({ categoryId: 'transfer' }).transferAccountId).toBe(
+      'acct-2',
+    );
+  });
 });
