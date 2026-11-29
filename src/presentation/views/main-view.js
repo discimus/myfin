@@ -45,6 +45,7 @@ export class MainView {
   #loader;
   #parseOfxFile;
   #classifyTransactions;
+  #detectInternalTransfers;
   #buildDashboard;
   #preferencesRepository;
   #realPreferencesRepository;
@@ -104,6 +105,7 @@ export class MainView {
    *   loader: import('../components/loader.js').Loader,
    *   parseOfxFile: import('../../application/usecases/parse-ofx-file.js').ParseOfxFile,
    *   classifyTransactions: import('../../application/usecases/classify-transactions.js').ClassifyTransactions,
+   *   detectInternalTransfers: import('../../application/usecases/detect-internal-transfers.js').DetectInternalTransfers,
    *   buildDashboard: import('../../application/usecases/build-dashboard.js').BuildDashboard,
    *   preferencesRepository: import('../../core/ports/preferences-repository.js').PreferencesRepository,
    *   demoPreferencesRepository: import('../../core/ports/preferences-repository.js').PreferencesRepository,
@@ -122,6 +124,7 @@ export class MainView {
     loader,
     parseOfxFile,
     classifyTransactions,
+    detectInternalTransfers,
     buildDashboard,
     preferencesRepository,
     demoPreferencesRepository,
@@ -142,6 +145,7 @@ export class MainView {
     this.#loader = loader;
     this.#parseOfxFile = parseOfxFile;
     this.#classifyTransactions = classifyTransactions;
+    this.#detectInternalTransfers = detectInternalTransfers;
     this.#buildDashboard = buildDashboard;
     this.#preferencesRepository = preferencesRepository;
     this.#realPreferencesRepository = preferencesRepository;
@@ -190,7 +194,8 @@ export class MainView {
       onToggleExcluded: (transaction) => this.#handleToggleExcluded(transaction),
       onBulkCategory: (transactions, categoryId) =>
         this.#handleBulkCategory(transactions, categoryId),
-      onBulkExclude: (transactions) => this.#handleBulkExclude(transactions),
+      onBulkToggleExcluded: (transactions, options) =>
+        this.#handleBulkToggleExcluded(transactions, options),
     });
     this.#overviewInsights = new InsightsPanel({
       list: this.#elements.overviewInsightsList,
@@ -438,6 +443,7 @@ export class MainView {
         paginationBottom: this.#get('#transactions-pagination-bottom'),
         bulkBar: this.#get('#transactions-bulk'),
         bulkCount: this.#get('#bulk-count'),
+        bulkTotal: this.#get('#bulk-total'),
         bulkCategory: this.#get('#bulk-category'),
         bulkExclude: this.#get('#bulk-exclude'),
         bulkExport: this.#get('#bulk-export'),
@@ -529,6 +535,7 @@ export class MainView {
         type: this.#get('#detail-type'),
         account: this.#get('#detail-account'),
         transferInfo: this.#get('#transaction-transfer-info'),
+        transferKind: this.#get('#transaction-transfer-kind'),
         transferTarget: this.#get('#transaction-transfer-target'),
         transferStatus: this.#get('#transaction-transfer-status'),
         category: this.#get('#transaction-category'),
@@ -1584,13 +1591,50 @@ export class MainView {
   }
 
   #reclassify() {
+    const accounts = this.#accounts.map((account) => account.toJSON());
+
+    if (
+      this.#account?.id &&
+      this.#account.id !== 'all' &&
+      !accounts.some((account) => account.id === this.#account.id)
+    ) {
+      accounts.push(this.#account.toJSON ? this.#account.toJSON() : this.#account);
+    }
+
+    const transferMatches = this.#detectInternalTransfers.execute({
+      transactions: this.#transferContextTransactions(),
+      accounts,
+    });
+
     this.#classifiedTransactions = this.#classifyTransactions.execute({
       transactions: this.#rawTransactions,
       overrides: this.#preferencesRepository.getOverrides(),
       rules: this.#preferencesRepository.getRules(),
       merchantMemory: this.#preferencesRepository.getMerchantMemory(),
-      accounts: this.#accounts.map((account) => account.toJSON()),
+      accounts,
+      transferMatches,
     });
+  }
+
+  /**
+   * Reúne todas as transações conhecidas para detectar os dois lados de uma
+   * transferência, mesmo quando apenas uma conta está selecionada ou quando a
+   * importação ainda está em memória.
+   *
+   * @returns {import('../../core/domain/transaction.js').Transaction[]}
+   */
+  #transferContextTransactions() {
+    const byKey = new Map(
+      this.#buildTimeline('all').map((transaction) => [transaction.scopedKey, transaction]),
+    );
+
+    for (const transaction of this.#rawTransactions) {
+      if (!byKey.has(transaction.scopedKey)) {
+        byKey.set(transaction.scopedKey, transaction);
+      }
+    }
+
+    return [...byKey.values()];
   }
 
   async #recordImportLog(log) {
@@ -2272,9 +2316,9 @@ export class MainView {
 
   /**
    * @param {{ from: string, to: string, label: string, compare: boolean }} period
-   * @param {{ resetFilters: boolean }} options
+   * @param {{ resetFilters: boolean, preserveSelection?: boolean }} options
    */
-  #rebuild(period, { resetFilters }) {
+  #rebuild(period, { resetFilters, preserveSelection = false }) {
     if (!this.#account) {
       return;
     }
@@ -2299,6 +2343,7 @@ export class MainView {
       transactions: dashboard.transactions,
       currency: dashboard.currency,
       preserveFilters: !resetFilters,
+      preserveSelection,
       balances: this.#runningBalances(this.#rawTransactions),
       showBalance,
       showAccount: this.#selectedAccountId === 'all' && this.#accounts.length > 1,
@@ -2455,17 +2500,20 @@ export class MainView {
     });
   };
 
-  #handleBulkExclude = (transactions) => {
+  #handleBulkToggleExcluded = (transactions, { include }) => {
     if (!Array.isArray(transactions) || transactions.length === 0) {
       return;
     }
 
+    const count = transactions.length;
+    const message = include
+      ? `${count} ${count === 1 ? 'transação incluída' : 'transações incluídas'} no resumo.`
+      : `${count} ${count === 1 ? 'transação fora do resumo' : 'transações fora do resumo'}.`;
+
     this.#applyOverrideBatch({
       transactions,
-      patchFor: () => ({ excluded: true }),
-      message: `${transactions.length} ${
-        transactions.length === 1 ? 'transação fora do resumo' : 'transações fora do resumo'
-      }.`,
+      patchFor: () => ({ excluded: !include }),
+      message,
       recordMemory: false,
     });
   };
@@ -2497,7 +2545,10 @@ export class MainView {
     this.#preferencesRepository.setOverrides(nextOverrides);
     this.#preferencesRepository.setMerchantMemory(nextMemory);
     this.#reclassify();
-    this.#rebuild(this.#periodSelector.getPeriod(), { resetFilters: false });
+    this.#rebuild(this.#periodSelector.getPeriod(), {
+      resetFilters: false,
+      preserveSelection: true,
+    });
     this.#announce(message);
     this.#snackbar.show(message, {
       actionLabel: 'Desfazer',
@@ -2505,7 +2556,10 @@ export class MainView {
         this.#preferencesRepository.setOverrides(previousOverrides);
         this.#preferencesRepository.setMerchantMemory(previousMemory);
         this.#reclassify();
-        this.#rebuild(this.#periodSelector.getPeriod(), { resetFilters: false });
+        this.#rebuild(this.#periodSelector.getPeriod(), {
+          resetFilters: false,
+          preserveSelection: true,
+        });
         this.#snackbar.show('Alteração desfeita.');
       },
       duration: 6000,

@@ -323,4 +323,118 @@ describe('ClassifyTransactions', () => {
       expect(result.transferAccountId).toBeNull();
     });
   });
+
+  describe('transferências pareadas por valor e data', () => {
+    const source = {
+      id: 'acct-source',
+      nickname: 'Conta corrente',
+      currency: 'BRL',
+      bankCode: '001',
+      branch: '1234',
+      accountNumber: '12345-6',
+    };
+    const destination = {
+      id: 'acct-destination',
+      nickname: 'Poupança',
+      currency: 'BRL',
+      bankCode: '001',
+      branch: '655',
+      accountNumber: '35462431-8',
+    };
+
+    function pair() {
+      const debitTransaction = transaction({
+        id: 'pair-debit',
+        amount: -500,
+        accountId: source.id,
+        description: 'TED enviado',
+      });
+      const creditTransaction = transaction({
+        id: 'pair-credit',
+        amount: 500,
+        accountId: destination.id,
+        description: 'Transferência recebida',
+        type: 'CREDIT',
+      });
+      const matches = new Map([
+        [
+          debitTransaction.scopedKey,
+          {
+            counterpartAccountId: destination.id,
+            counterpartAccountLabel: 'Poupança',
+            counterpartTarget: {
+              bankCode: '001',
+              branch: '655',
+              accountNumber: '35462431-8',
+              raw: 'Banco 001 · Ag. 655 · Conta 35462431-8',
+            },
+            evidence: 'Poupança · 10/01/2024',
+          },
+        ],
+        [
+          creditTransaction.scopedKey,
+          {
+            counterpartAccountId: source.id,
+            counterpartAccountLabel: 'Conta corrente',
+            counterpartTarget: {
+              bankCode: '001',
+              branch: '1234',
+              accountNumber: '12345-6',
+              raw: 'Banco 001 · Ag. 1234 · Conta 12345-6',
+            },
+            evidence: 'Conta corrente · 10/01/2024',
+          },
+        ],
+      ]);
+
+      return { debitTransaction, creditTransaction, matches };
+    }
+
+    it('marca os dois lados como transferência e fora do resumo', () => {
+      const { debitTransaction, creditTransaction, matches } = pair();
+      const [debitResult, creditResult] = useCase.execute({
+        transactions: [debitTransaction, creditTransaction],
+        accounts: [source, destination],
+        transferMatches: matches,
+      });
+
+      expect(debitResult.categoryId).toBe('transfer');
+      expect(debitResult.categorySource).toBe('account-transfer-pair');
+      expect(debitResult.isTransfer).toBe(true);
+      expect(debitResult.excluded).toBe(true);
+      expect(debitResult.transferAccountId).toBe(destination.id);
+      expect(debitResult.transferAccountLabel).toBe('Poupança');
+      expect(debitResult.categoryEvidence).toBe('Poupança · 10/01/2024');
+      expect(debitResult.countsAsExpense).toBe(false);
+
+      expect(creditResult.categorySource).toBe('account-transfer-pair');
+      expect(creditResult.isTransfer).toBe(true);
+      expect(creditResult.excluded).toBe(true);
+      expect(creditResult.transferAccountId).toBe(source.id);
+      expect(creditResult.countsAsIncome).toBe(false);
+    });
+
+    it('respeita override manual em um dos lados', () => {
+      const { debitTransaction, creditTransaction, matches } = pair();
+      const [debitResult, creditResult] = useCase.execute({
+        transactions: [debitTransaction, creditTransaction],
+        accounts: [source, destination],
+        transferMatches: matches,
+        overrides: {
+          [debitTransaction.scopedKey]: {
+            categoryId: 'housing',
+            isTransfer: false,
+            excluded: false,
+          },
+        },
+      });
+
+      expect(debitResult.categoryId).toBe('housing');
+      expect(debitResult.categorySource).toBe('user');
+      expect(debitResult.isTransfer).toBe(false);
+      expect(debitResult.excluded).toBe(false);
+      expect(creditResult.categorySource).toBe('account-transfer-pair');
+      expect(creditResult.excluded).toBe(true);
+    });
+  });
 });

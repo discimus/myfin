@@ -26,6 +26,10 @@ orçamento acontecem localmente.
 - Categoria de **Investimentos** para aportes e resgates, fora das despesas, com cartão
   "Investido" e integração ao Sankey.
 - Tratamento separado de transferências e estornos, com possibilidade de reclassificação.
+- Transferências entre contas cadastradas são reconhecidas automaticamente, inclusive pelos
+  dois lados do lançamento, e ficam fora de todos os totalizadores.
+- Ações em lote para incluir ou excluir transações do resumo, com desfazer, total no resumo
+  da seleção e indicação de quantas selecionadas estão ocultas pelo filtro atual.
 - Abas de **Visão geral**, **Transações**, **Insights** e **Orçamento**.
 - Busca, filtros por categoria/tipo, ordenação por coluna e exportação CSV das transações
   filtradas.
@@ -168,8 +172,8 @@ testado diretamente no Node.
 ## Limitações atuais
 
 - A importação em lote aceita até 20 arquivos e 50 MB no total por vez.
-- Transferências são identificadas pelo tipo OFX e podem ser reclassificadas manualmente;
-  não há conciliação automática entre dois extratos.
+- O pareamento entre contas usa valor e data com tolerância de 3 dias; transferências com
+  descrições fora do padrão ainda podem exigir classificação manual.
 - A detecção de recorrências é heurística e deve ser tratada como sugestão.
 - Valores em moedas diferentes não são convertidos.
 - Apenas arquivos OFX são aceitos.

@@ -73,7 +73,7 @@ export class TransactionsPanel {
   #onCategoryChange;
   #onToggleExcluded;
   #onBulkCategory;
-  #onBulkExclude;
+  #onBulkToggleExcluded;
   #page = 1;
   #pageSize = readPageSize();
   #selected = new Set();
@@ -82,6 +82,7 @@ export class TransactionsPanel {
   #balances = new Map();
   #showBalance = false;
   #showAccount = false;
+  #selectionPersistent = false;
 
   /**
    * @param {{
@@ -101,6 +102,7 @@ export class TransactionsPanel {
    *     paginationBottom: HTMLElement,
    *     bulkBar: HTMLElement,
    *     bulkCount: HTMLElement,
+   *     bulkTotal: HTMLElement,
    *     bulkCategory: HTMLButtonElement,
    *     bulkExclude: HTMLButtonElement,
    *     bulkExport: HTMLButtonElement,
@@ -120,8 +122,9 @@ export class TransactionsPanel {
    *     transactions: import('../../core/domain/transaction.js').Transaction[],
    *     categoryId: string|null
    *   ) => void,
-   *   onBulkExclude?: (
-   *     transactions: import('../../core/domain/transaction.js').Transaction[]
+   *   onBulkToggleExcluded?: (
+   *     transactions: import('../../core/domain/transaction.js').Transaction[],
+   *     options: { include: boolean }
    *   ) => void
    * }} options
    */
@@ -132,7 +135,7 @@ export class TransactionsPanel {
     onCategoryChange,
     onToggleExcluded,
     onBulkCategory,
-    onBulkExclude,
+    onBulkToggleExcluded,
   }) {
     this.#elements = elements;
     this.#onSelect = onSelect;
@@ -140,7 +143,7 @@ export class TransactionsPanel {
     this.#onCategoryChange = onCategoryChange;
     this.#onToggleExcluded = onToggleExcluded;
     this.#onBulkCategory = onBulkCategory;
-    this.#onBulkExclude = onBulkExclude;
+    this.#onBulkToggleExcluded = onBulkToggleExcluded;
 
     if (typeof window.matchMedia === 'function') {
       this.#mediaQuery = window.matchMedia(LIST_MEDIA_QUERY);
@@ -162,7 +165,7 @@ export class TransactionsPanel {
     this.#elements.paginationTop.addEventListener('change', this.#handlePaginationChange);
     this.#elements.paginationBottom.addEventListener('change', this.#handlePaginationChange);
     this.#elements.bulkCategory.addEventListener('click', this.#handleBulkCategory);
-    this.#elements.bulkExclude.addEventListener('click', this.#handleBulkExclude);
+    this.#elements.bulkExclude.addEventListener('click', this.#handleBulkToggleExcluded);
     this.#elements.bulkExport.addEventListener('click', this.#handleBulkExport);
     this.#elements.bulkSelectAll.addEventListener('click', this.#handleBulkSelectAll);
     this.#elements.bulkClear.addEventListener('click', this.#handleBulkClear);
@@ -174,6 +177,7 @@ export class TransactionsPanel {
    *   transactions: import('../../core/domain/transaction.js').Transaction[],
    *   currency?: string,
    *   preserveFilters?: boolean,
+   *   preserveSelection?: boolean,
    *   balances?: Map<string, number>,
    *   showBalance?: boolean,
    *   showAccount?: boolean
@@ -183,11 +187,13 @@ export class TransactionsPanel {
     transactions,
     currency = 'BRL',
     preserveFilters = false,
+    preserveSelection = false,
     balances = new Map(),
     showBalance = false,
     showAccount = false,
   }) {
     this.#clearSearchTimer();
+    this.#selectionPersistent = Boolean(preserveSelection);
     this.#transactions = Array.isArray(transactions) ? transactions : [];
     this.#byKey = new Map(
       this.#transactions.map((transaction) => [transaction.scopedKey, transaction]),
@@ -202,10 +208,12 @@ export class TransactionsPanel {
       this.resetFilters({ render: false });
     }
 
-    const filteredKeys = new Set(
-      this.getFilteredTransactions().map((transaction) => transaction.scopedKey),
-    );
-    this.#selected = new Set([...this.#selected].filter((key) => filteredKeys.has(key)));
+    if (!preserveSelection) {
+      const filteredKeys = new Set(
+        this.getFilteredTransactions().map((transaction) => transaction.scopedKey),
+      );
+      this.#selected = new Set([...this.#selected].filter((key) => filteredKeys.has(key)));
+    }
 
     this.#renderCategoryOptions();
     this.render();
@@ -223,7 +231,7 @@ export class TransactionsPanel {
 
     this.#elements.count.textContent = this.#buildCountLabel(filtered.length);
     this.#elements.total.textContent = this.#buildTotalLabel(filtered);
-    this.#elements.total.title = 'Soma dos valores filtrados';
+    this.#elements.total.title = 'Soma das transações consideradas no resumo';
     this.#elements.exportButton.disabled = filtered.length === 0;
 
     this.#renderPagination(this.#elements.paginationTop, {
@@ -662,7 +670,7 @@ export class TransactionsPanel {
 
     this.#renderBulkBar();
 
-    if (visibleKeys.size === 0) {
+    if (visibleKeys.size === 0 && !this.#selectionPersistent) {
       this.#selected.clear();
     }
   }
@@ -681,11 +689,68 @@ export class TransactionsPanel {
       count === 1 ? 'selecionada' : 'selecionadas'
     }`;
 
+    const filteredKeys = new Set(this.#filtered.map((transaction) => transaction.scopedKey));
+    const hidden = selected.filter(
+      (transaction) => !filteredKeys.has(transaction.scopedKey),
+    ).length;
+
+    if (hidden > 0) {
+      this.#elements.bulkCount.textContent += ` · ${hidden} ${
+        hidden === 1 ? 'oculta' : 'ocultas'
+      } pelo filtro`;
+    }
+
+    const summaryTransactions = selected.filter(
+      (transaction) => !transaction.isTransfer && !transaction.excluded,
+    );
+    const total = summaryTransactions.reduce((sum, transaction) => sum + transaction.amount, 0);
+    const totalLabel = `Total no resumo: ${formatCurrency(total, this.#currency)}`;
+    const title =
+      summaryTransactions.length === 0
+        ? 'Nenhuma das transações selecionadas entra no resumo.'
+        : `Soma de ${summaryTransactions.length} de ${count} transações selecionadas que entram no resumo.`;
+
+    this.#elements.bulkTotal.textContent = totalLabel;
+    this.#elements.bulkTotal.title = title;
+    this.#elements.bulkTotal.setAttribute('aria-label', `${totalLabel}. ${title}`);
+
     const allSelected = count >= this.#filtered.length && this.#filtered.length > 0;
-    this.#elements.bulkSelectAll.hidden = allSelected;
+    this.#elements.bulkSelectAll.hidden = allSelected || this.#filtered.length === 0;
     this.#elements.bulkSelectAll.textContent = `Selecionar todos os ${this.#filtered.length} filtrados`;
-    this.#elements.bulkExclude.disabled = !selected.some((transaction) => !transaction.excluded);
     this.#elements.bulkExport.disabled = count === 0;
+    this.#updateBulkExcludeAction(selected);
+  }
+
+  /**
+   * O botão alterna entre excluir e incluir conforme o estado das transações
+   * elegíveis. Transferências já ficam fora do resumo por regra do domínio.
+   *
+   * @param {import('../../core/domain/transaction.js').Transaction[]} selected
+   */
+  #updateBulkExcludeAction(selected) {
+    const button = this.#elements.bulkExclude;
+    const eligible = selected.filter((transaction) => !transaction.isTransfer);
+
+    if (eligible.length === 0) {
+      button.disabled = true;
+      button.textContent = 'Fora do resumo';
+      button.setAttribute('aria-label', 'Transferências já ficam fora do resumo');
+      return;
+    }
+
+    const include = eligible.every((transaction) => transaction.excluded);
+    const label = include ? 'Incluir no resumo' : 'Fora do resumo';
+    const action = include ? 'Incluir' : 'Excluir';
+    const noun = eligible.length === 1 ? 'transação' : 'transações';
+
+    button.disabled = false;
+    button.textContent = label;
+    button.setAttribute(
+      'aria-label',
+      include
+        ? `${action} ${eligible.length} ${noun} no resumo`
+        : `${action} ${eligible.length} ${noun} do resumo`,
+    );
   }
 
   #selectedTransactions() {
@@ -719,11 +784,20 @@ export class TransactionsPanel {
     });
   };
 
-  #handleBulkExclude = () => {
+  #handleBulkToggleExcluded = () => {
     const selected = this.#selectedTransactions();
+    const eligible = selected.filter((transaction) => !transaction.isTransfer);
 
-    if (selected.length > 0) {
-      this.#onBulkExclude?.(selected);
+    if (eligible.length === 0) {
+      return;
+    }
+
+    const include = eligible.every((transaction) => transaction.excluded);
+    const nextExcluded = !include;
+    const changed = eligible.filter((transaction) => transaction.excluded !== nextExcluded);
+
+    if (changed.length > 0) {
+      this.#onBulkToggleExcluded?.(changed, { include });
     }
   };
 
@@ -1111,7 +1185,9 @@ export class TransactionsPanel {
     for (const [date, transactions] of groups) {
       const day = document.createElement('li');
       day.className = 'transaction-day';
-      const total = transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
+      const total = transactions
+        .filter((transaction) => !transaction.isTransfer && !transaction.excluded)
+        .reduce((sum, transaction) => sum + transaction.amount, 0);
       const header = document.createElement('div');
       header.className = 'transaction-day__header';
 
@@ -1128,6 +1204,7 @@ export class TransactionsPanel {
       const totalLabel = document.createElement('span');
       totalLabel.className = `transaction-day__total ${amountClassForValue(total)}`;
       totalLabel.textContent = formatCurrency(total, this.#currency);
+      totalLabel.title = 'Total das transações consideradas no resumo';
 
       header.append(dateLabel, meta, totalLabel);
       day.append(header);
@@ -1344,9 +1421,11 @@ export class TransactionsPanel {
   }
 
   #buildTotalLabel(transactions) {
-    const total = transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
+    const total = transactions
+      .filter((transaction) => !transaction.isTransfer && !transaction.excluded)
+      .reduce((sum, transaction) => sum + transaction.amount, 0);
 
-    return `Total ${formatCurrency(total, this.#currency)}`;
+    return `Total no resumo ${formatCurrency(total, this.#currency)}`;
   }
 
   #updateTableHint = () => {
@@ -1370,7 +1449,7 @@ export class TransactionsPanel {
     this.#elements.paginationTop.removeEventListener('change', this.#handlePaginationChange);
     this.#elements.paginationBottom.removeEventListener('change', this.#handlePaginationChange);
     this.#elements.bulkCategory.removeEventListener('click', this.#handleBulkCategory);
-    this.#elements.bulkExclude.removeEventListener('click', this.#handleBulkExclude);
+    this.#elements.bulkExclude.removeEventListener('click', this.#handleBulkToggleExcluded);
     this.#elements.bulkExport.removeEventListener('click', this.#handleBulkExport);
     this.#elements.bulkSelectAll.removeEventListener('click', this.#handleBulkSelectAll);
     this.#elements.bulkClear.removeEventListener('click', this.#handleBulkClear);
@@ -1431,18 +1510,23 @@ function buildMetaLabel(
     parts.push(`Sugestão ${Math.round(transaction.categoryConfidence * 100)}%`);
   }
 
-  if (
-    transaction.excluded &&
-    (!transaction.isTransfer || transaction.categorySource === 'account-transfer')
-  ) {
+  const isAccountTransfer =
+    transaction.categorySource === 'account-transfer' ||
+    transaction.categorySource === 'account-transfer-pair';
+
+  if (transaction.excluded && (!transaction.isTransfer || isAccountTransfer)) {
     parts.push('Fora do resumo');
   }
 
-  if (transaction.categorySource === 'account-transfer') {
+  if (isAccountTransfer) {
+    const related = transaction.transferAccountLabel
+      ? `: ${transaction.transferAccountLabel}`
+      : ' cadastrada';
+
     parts.push(
-      transaction.transferAccountLabel
-        ? `Conta destino: ${transaction.transferAccountLabel}`
-        : 'Conta destino cadastrada',
+      transaction.categorySource === 'account-transfer-pair'
+        ? `Conta relacionada${related}`
+        : `Conta destino${related}`,
     );
   }
 

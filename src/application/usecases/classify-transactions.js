@@ -39,31 +39,55 @@ export class ClassifyTransactions {
    *     bankCode?: string,
    *     branch?: string,
    *     accountNumber?: string
+   *   }>,
+   *   transferMatches?: Map<string, {
+   *     counterpartAccountId: string,
+   *     counterpartAccountLabel: string,
+   *     counterpartTarget: Object|null,
+   *     evidence: string
    *   }>
    * }} input
    * @returns {import('../../core/domain/transaction.js').Transaction[]}
    */
-  execute({ transactions, overrides = {}, rules = [], merchantMemory = {}, accounts = [] } = {}) {
+  execute({
+    transactions,
+    overrides = {},
+    rules = [],
+    merchantMemory = {},
+    accounts = [],
+    transferMatches = new Map(),
+  } = {}) {
     if (!Array.isArray(transactions)) {
       throw new ValidationError('A lista de transações é inválida.');
     }
 
     const safeOverrides = overrides && typeof overrides === 'object' ? overrides : {};
     const safeAccounts = Array.isArray(accounts) ? accounts : [];
+    const safeMatches = transferMatches instanceof Map ? transferMatches : new Map();
     const memory = sanitizeMerchantMemory(merchantMemory);
 
     return transactions.map((transaction) => {
       const override = safeOverrides[transaction.scopedKey] ?? safeOverrides[transaction.key];
       const hasUserOverride = Boolean(override && Object.keys(override).length > 0);
-      const transferTarget = isTransferCandidate(transaction)
+      const descriptionTarget = isTransferCandidate(transaction)
         ? extractTransferTarget(transaction.description)
         : null;
-      const matchedAccount = transferTarget
-        ? matchesRegisteredAccount(transferTarget, safeAccounts, {
+      const matchedAccount = descriptionTarget
+        ? matchesRegisteredAccount(descriptionTarget, safeAccounts, {
             sourceAccountId: transaction.accountId,
           })
         : null;
-      const autoTransfer = Boolean(matchedAccount && !hasUserOverride);
+      const pairMatch = safeMatches.get(transaction.scopedKey) ?? null;
+      const pairAccount = pairMatch
+        ? {
+            id: pairMatch.counterpartAccountId,
+            nickname: pairMatch.counterpartAccountLabel,
+            displayLabel: pairMatch.counterpartAccountLabel,
+          }
+        : null;
+      const relatedAccount = matchedAccount ?? pairAccount;
+      const transferTarget = descriptionTarget ?? pairMatch?.counterpartTarget ?? null;
+      const autoTransfer = Boolean(relatedAccount && !hasUserOverride);
       const normalizedMerchant = normalizeMerchant(transaction.description);
       const inferred = inferCategory(
         {
@@ -110,11 +134,13 @@ export class ClassifyTransactions {
         categoryEvidence = null;
       } else if (autoTransfer) {
         const accountLabel =
-          matchedAccount.nickname || matchedAccount.displayLabel || matchedAccount.id;
+          relatedAccount.nickname || relatedAccount.displayLabel || relatedAccount.id;
         categoryId = 'transfer';
-        categorySource = 'account-transfer';
+        categorySource = matchedAccount ? 'account-transfer' : 'account-transfer-pair';
         categoryConfidence = 1;
-        categoryEvidence = `${accountLabel} · ${formatTarget(transferTarget)}`;
+        categoryEvidence = matchedAccount
+          ? `${accountLabel} · ${formatTarget(descriptionTarget)}`
+          : pairMatch.evidence;
       } else if (useMemory && isAutoMemory(useMemory)) {
         categoryId = useMemory.categoryId;
         categorySource = 'memory';
@@ -152,9 +178,9 @@ export class ClassifyTransactions {
         categoryConfidence,
         categoryEvidence,
         transferTarget,
-        transferAccountId: matchedAccount?.id ?? null,
-        transferAccountLabel: matchedAccount
-          ? matchedAccount.nickname || matchedAccount.displayLabel || matchedAccount.id
+        transferAccountId: relatedAccount?.id || null,
+        transferAccountLabel: relatedAccount
+          ? relatedAccount.nickname || relatedAccount.displayLabel || relatedAccount.id
           : null,
       });
     });
@@ -163,7 +189,7 @@ export class ClassifyTransactions {
 
 /**
  * @param {string|null} source
- * @returns {'user'|'rule'|'memory'|'suggestion'|'fallback'|'refund'|'transfer'|'account-transfer'|null}
+ * @returns {'user'|'rule'|'memory'|'suggestion'|'fallback'|'refund'|'transfer'|'account-transfer'|'account-transfer-pair'|null}
  */
 function normalizeSource(source) {
   if (source === 'custom-rule' || source === 'default-rule') {
@@ -174,6 +200,7 @@ function normalizeSource(source) {
     source === 'refund' ||
     source === 'transfer' ||
     source === 'account-transfer' ||
+    source === 'account-transfer-pair' ||
     source === 'fallback'
   ) {
     return source;

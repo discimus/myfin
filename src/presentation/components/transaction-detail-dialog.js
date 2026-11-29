@@ -28,6 +28,7 @@ export class TransactionDetailDialog {
    *     type: HTMLElement,
    *     account: HTMLElement,
    *     transferInfo: HTMLElement,
+   *     transferKind: HTMLElement,
    *     transferTarget: HTMLElement,
    *     transferStatus: HTMLElement,
    *     category: HTMLSelectElement,
@@ -222,9 +223,12 @@ export class TransactionDetailDialog {
    */
   #renderTransferInfo(transaction) {
     const target = transaction.transferTarget;
+    const pair = transaction.categorySource === 'account-transfer-pair';
+    const relatedLabel = transaction.transferAccountLabel ?? transaction.transferAccountId ?? '';
 
-    if (!target) {
+    if (!target && !relatedLabel) {
       this.#elements.transferInfo.hidden = true;
+      this.#elements.transferKind.textContent = 'Conta relacionada detectada';
       this.#elements.transferTarget.textContent = '';
       this.#elements.transferStatus.textContent = '';
       this.#elements.transferStatus.className = 'md-chip';
@@ -232,13 +236,16 @@ export class TransactionDetailDialog {
     }
 
     this.#elements.transferInfo.hidden = false;
-    this.#elements.transferTarget.textContent = formatTarget(target);
+    this.#elements.transferKind.textContent = pair
+      ? 'Conta relacionada detectada'
+      : 'Conta destino detectada';
+    this.#elements.transferTarget.textContent = target
+      ? formatTarget(target)
+      : `Conta relacionada: ${relatedLabel}`;
 
-    if (transaction.transferAccountId) {
+    if (relatedLabel) {
       this.#elements.transferStatus.className = 'md-chip md-chip--tonal';
-      this.#elements.transferStatus.textContent = `Conta cadastrada: ${
-        transaction.transferAccountLabel ?? transaction.transferAccountId
-      }`;
+      this.#elements.transferStatus.textContent = `Conta cadastrada: ${relatedLabel}`;
     } else {
       this.#elements.transferStatus.className = 'md-chip md-chip--warning';
       this.#elements.transferStatus.textContent = 'Conta não cadastrada';
@@ -359,6 +366,10 @@ function classificationHint(transaction) {
       return transaction.categoryEvidence
         ? `Transferência ignorada automaticamente: conta destino cadastrada (${transaction.categoryEvidence}).`
         : 'Transferência ignorada automaticamente porque a conta destino está cadastrada.';
+    case 'account-transfer-pair':
+      return transaction.categoryEvidence
+        ? `Transferência entre contas cadastradas ignorada automaticamente (${transaction.categoryEvidence}).`
+        : 'Transferência entre contas cadastradas ignorada automaticamente.';
     case 'transfer':
       return 'Transferência identificada automaticamente.';
     default:

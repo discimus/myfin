@@ -3,6 +3,7 @@ import './styles/main.css';
 
 import { BuildDashboard } from './application/usecases/build-dashboard.js';
 import { ClassifyTransactions } from './application/usecases/classify-transactions.js';
+import { DetectInternalTransfers } from './application/usecases/detect-internal-transfers.js';
 import { GenerateReports } from './application/usecases/generate-reports.js';
 import { ParseOfxFile } from './application/usecases/parse-ofx-file.js';
 import { PrepareImportBatch } from './application/usecases/prepare-import-batch.js';
@@ -39,6 +40,7 @@ async function bootstrap() {
   const parseOfxFile = new ParseOfxFile({ parser: new OfxParser(), repository });
   const prepareImportBatch = new PrepareImportBatch({ parseOfxFile });
   const classifyTransactions = new ClassifyTransactions();
+  const detectInternalTransfers = new DetectInternalTransfers();
   const buildDashboard = new BuildDashboard({
     generateReports: new GenerateReports({ maxPieSlices: 8 }),
   });
@@ -49,6 +51,7 @@ async function bootstrap() {
     parseOfxFile,
     prepareImportBatch,
     classifyTransactions,
+    detectInternalTransfers,
     buildDashboard,
     preferencesRepository,
     sessionRepository,

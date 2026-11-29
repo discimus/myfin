@@ -295,6 +295,173 @@ test.describe('MyFin', () => {
     await expect(rows.nth(0).locator('[data-category-key]')).toContainText('Mercado');
   });
 
+  test('alterna um grupo de transações entre fora e dentro do resumo', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await page.locator('#filter-category').selectOption('groceries');
+
+    const rows = page.locator('#transactions-body tr[data-key]');
+    await expect(rows).toHaveCount(4);
+    await rows.nth(0).locator('[data-select-key]').check();
+    await rows.nth(1).locator('[data-select-key]').check();
+
+    const bulk = page.locator('#bulk-exclude');
+    await expect(bulk).toHaveText('Fora do resumo');
+    await expect(bulk).toHaveAttribute('aria-label', /Excluir 2 transações do resumo/);
+
+    const totalBefore = await page.locator('#total-expenses').textContent();
+    await bulk.click();
+
+    await expect(page.locator('#snackbar-message')).toContainText('2 transações fora do resumo');
+    await expect(bulk).toHaveText('Incluir no resumo');
+    await expect(bulk).toHaveAttribute('aria-label', /Incluir 2 transações no resumo/);
+    await expect(rows.nth(0)).toContainText('Fora do resumo');
+    await expect(rows.nth(1)).toContainText('Fora do resumo');
+
+    const totalAfterExclude = await page.locator('#total-expenses').textContent();
+    expect(totalAfterExclude).not.toBe(totalBefore);
+
+    await bulk.click();
+
+    await expect(page.locator('#snackbar-message')).toContainText(
+      '2 transações incluídas no resumo',
+    );
+    await expect(bulk).toHaveText('Fora do resumo');
+    await expect(rows.nth(0)).not.toContainText('Fora do resumo');
+    await expect(rows.nth(1)).not.toContainText('Fora do resumo');
+    await expect(page.locator('#total-expenses')).toHaveText(totalBefore ?? '');
+  });
+
+  test('mantém a ação disponível quando o filtro esconde as transações', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await page.locator('#filter-type').selectOption('expense');
+    await page.locator('#transaction-search').fill('Supermercado');
+
+    const rows = page.locator('#transactions-body tr[data-key]');
+    await expect(rows).toHaveCount(4);
+    await rows.nth(0).locator('[data-select-key]').check();
+    await rows.nth(1).locator('[data-select-key]').check();
+
+    const bulk = page.locator('#bulk-exclude');
+    await bulk.click();
+
+    await expect(page.locator('#transactions-bulk')).toBeVisible();
+    await expect(page.locator('#bulk-count')).toContainText('2 selecionadas');
+    await expect(page.locator('#bulk-count')).toContainText('2 ocultas pelo filtro');
+    await expect(bulk).toHaveText('Incluir no resumo');
+
+    await bulk.click();
+
+    await expect(rows).toHaveCount(4);
+    await expect(bulk).toHaveText('Fora do resumo');
+  });
+
+  test('desfaz a inclusão em lote no resumo', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await page.locator('#filter-category').selectOption('groceries');
+
+    const rows = page.locator('#transactions-body tr[data-key]');
+    await expect(rows).toHaveCount(4);
+    await rows.nth(0).locator('[data-select-key]').check();
+    await rows.nth(1).locator('[data-select-key]').check();
+
+    const bulk = page.locator('#bulk-exclude');
+    const totalBefore = await page.locator('#total-expenses').textContent();
+
+    await bulk.click();
+    await expect(bulk).toHaveText('Incluir no resumo');
+    await bulk.click();
+    await expect(bulk).toHaveText('Fora do resumo');
+
+    await page.locator('#snackbar-action').click();
+
+    await expect(page.locator('#snackbar-message')).toContainText('Alteração desfeita');
+    await expect(bulk).toHaveText('Incluir no resumo');
+    await expect(rows.nth(0)).toContainText('Fora do resumo');
+
+    const totalAfterUndo = await page.locator('#total-expenses').textContent();
+    expect(totalAfterUndo).not.toBe(totalBefore);
+  });
+
+  test('não permite incluir transferências no resumo em lote', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await page.locator('#new-account').click();
+    await page.locator('#account-nickname').fill('Poupança');
+    await page.locator('#account-bank').fill('001');
+    await page.locator('#account-branch').fill('655');
+    await page.locator('#account-number').fill('35462431-8');
+    await page.locator('#account-save').click();
+
+    const sourceCard = page.locator('.account-card', { hasText: 'Ag. 1234' });
+    await sourceCard.getByRole('button', { name: 'Ver transações' }).click();
+
+    const transferRow = page.locator('#transactions-body tr[data-key]', { hasText: 'TED' });
+    await expect(transferRow).toContainText('Transferências');
+    await transferRow.locator('[data-select-key]').check();
+
+    await expect(page.locator('#bulk-exclude')).toBeDisabled();
+    await expect(page.locator('#bulk-exclude')).toHaveAttribute(
+      'aria-label',
+      'Transferências já ficam fora do resumo',
+    );
+  });
+
+  test('mostra o total das transações selecionadas no resumo', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await page.locator('#filter-category').selectOption('groceries');
+
+    const rows = page.locator('#transactions-body tr[data-key]');
+    await expect(rows).toHaveCount(4);
+    await rows.nth(0).locator('[data-select-key]').check();
+    await rows.nth(1).locator('[data-select-key]').check();
+
+    const total = page.locator('#bulk-total');
+    await expect(total).toContainText('Total no resumo');
+    await expect(total).toContainText('471,00');
+    await expect(total).toHaveAttribute(
+      'title',
+      'Soma de 2 de 2 transações selecionadas que entram no resumo.',
+    );
+
+    await rows.nth(0).locator('[data-select-key]').uncheck();
+    await expect(total).toContainText('221,70');
+
+    await page.locator('#bulk-exclude').click();
+    await expect(total).toContainText('0,00');
+    await expect(total).toHaveAttribute(
+      'title',
+      'Nenhuma das transações selecionadas entra no resumo.',
+    );
+
+    await page.locator('#bulk-exclude').click();
+    await expect(total).toContainText('221,70');
+  });
+
+  test('não soma transferências no total da seleção', async ({ page }) => {
+    await importDemo(page);
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await page.locator('#filter-type').selectOption('transfer');
+
+    const rows = page.locator('#transactions-body tr[data-key]');
+    await expect(rows.first()).toBeVisible();
+    await rows.first().locator('[data-select-key]').check();
+
+    await expect(page.locator('#bulk-total')).toContainText('0,00');
+    await expect(page.locator('#bulk-total')).toHaveAttribute(
+      'title',
+      'Nenhuma das transações selecionadas entra no resumo.',
+    );
+  });
+
   test('separa investimentos das despesas e permite filtrar', async ({ page }) => {
     await page.goto('/');
     await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
@@ -566,6 +733,57 @@ test.describe('MyFin', () => {
     await page.reload();
     await expect(page.locator('#results')).toBeHidden();
     await expect(page.locator('#tip')).toBeVisible();
+  });
+
+  test('ignora automaticamente os dois lados de uma transferência entre contas', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia-destino.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await expect(page.locator('#review-nickname')).toHaveValue('Poupança');
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await expect(page.locator('#account-select')).toHaveValue('acct-001-655-35462431-8');
+    await expect(page.locator('#total-income')).toContainText('0,00');
+    await expect(page.locator('#total-expenses')).toContainText('0,00');
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    const creditRow = page.locator('#transactions-body tr[data-key]', {
+      hasText: 'Transferência recebida',
+    });
+    await expect(creditRow).toContainText('Transferências');
+    await expect(creditRow).toContainText('Fora do resumo');
+    await expect(creditRow).toContainText('Conta relacionada: Conta corrente');
+    await expect(page.locator('#transactions-total')).toContainText('Total no resumo R$ 0,00');
+
+    await creditRow.locator('.cell-description button').click();
+    await expect(page.locator('#transaction-dialog')).toBeVisible();
+    await expect(page.locator('#transaction-transfer-kind')).toHaveText(
+      'Conta relacionada detectada',
+    );
+    await expect(page.locator('#transaction-transfer-target')).toContainText('Ag. 1234');
+    await expect(page.locator('#transaction-transfer-status')).toContainText(
+      'Conta cadastrada: Conta corrente',
+    );
+    await expect(page.locator('#transaction-classification')).toContainText(
+      'Transferência entre contas cadastradas',
+    );
+    await page.locator('#transaction-close').click();
+
+    await page.locator('#account-select').selectOption('acct-001-1234-12345-6');
+    const debitRow = page.locator('#transactions-body tr[data-key]', { hasText: 'TED' });
+    await expect(debitRow).toContainText('Transferências');
+    await expect(debitRow).toContainText('Fora do resumo');
+    await expect(debitRow).toContainText('Conta destino: Poupança');
+    await expect(page.locator('#transactions-total')).toContainText('1.000,00');
+    await expect(page.locator('#total-expenses')).toContainText('0,00');
   });
 
   test('ignora transferência quando a conta destino é cadastrada depois', async ({ page }) => {
@@ -863,5 +1081,14 @@ test.describe('MyFin', () => {
     await expect(page.locator('#transactions-body')).toHaveCount(0);
     await expect(page.locator('.transaction-item').first()).toBeVisible();
     await expect(page.locator('.transaction-day__header').first()).toBeVisible();
+
+    await page.locator('.transaction-item').first().locator('[data-select-key]').check();
+    await expect(page.locator('#bulk-total')).toBeVisible();
+
+    const overflowWithSelection = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+
+    expect(overflowWithSelection).toBe(false);
   });
 });

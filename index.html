@@ -703,7 +703,9 @@
             </div>
             <div class="section-actions">
               <span id="transactions-count" class="md-chip" aria-live="polite"> 0 transações </span>
-              <span id="transactions-total" class="md-chip md-chip--tonal">Total R$ 0,00</span>
+              <span id="transactions-total" class="md-chip md-chip--tonal"
+                >Total no resumo R$ 0,00</span
+              >
               <button id="export-csv" class="md-button md-button--outlined" type="button">
                 <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" />
@@ -774,12 +776,16 @@
             role="region"
             aria-label="Ações em lote"
           >
-            <span
-              id="bulk-count"
-              class="transactions-bulk__count"
+            <div
+              id="transactions-bulk-summary"
+              class="transactions-bulk__summary"
               role="status"
               aria-live="polite"
-            ></span>
+              aria-atomic="true"
+            >
+              <span id="bulk-count" class="transactions-bulk__count"></span>
+              <span id="bulk-total" class="md-chip transactions-bulk__total"></span>
+            </div>
             <div class="transactions-bulk__actions">
               <button id="bulk-category" class="md-button md-button--filled" type="button">
                 Categorizar
@@ -1309,7 +1315,9 @@
 
         <div id="transaction-transfer-info" class="transaction-transfer" hidden>
           <div class="transaction-transfer__copy">
-            <span class="md-chip md-chip--tonal">Conta destino detectada</span>
+            <span id="transaction-transfer-kind" class="md-chip md-chip--tonal"
+              >Conta relacionada detectada</span
+            >
             <p id="transaction-transfer-target" class="supporting-text"></p>
           </div>
           <span id="transaction-transfer-status" class="md-chip"></span>

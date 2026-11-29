@@ -76,6 +76,34 @@ describe('FinancialSummary', () => {
     expect(summary.transfers).toHaveLength(1);
   });
 
+  it('separa os dois lados de uma transferência entre contas do resultado', () => {
+    const summary = FinancialSummary.fromTransactions([
+      new Transaction({
+        amount: -500,
+        description: 'TED enviado',
+        postedAt: '2024-01-10',
+        type: 'DEBIT',
+        categoryId: 'transfer',
+        accountId: 'acct-a',
+      }),
+      new Transaction({
+        amount: 500,
+        description: 'Transferência recebida',
+        postedAt: '2024-01-10',
+        type: 'CREDIT',
+        categoryId: 'transfer',
+        accountId: 'acct-b',
+      }),
+      new Transaction({ amount: 1000, description: 'Salário', postedAt: '2024-01-05' }),
+    ]);
+
+    expect(summary.totalIncome).toBe(1000);
+    expect(summary.totalExpenses).toBe(0);
+    expect(summary.balance).toBe(1000);
+    expect(summary.transferCount).toBe(2);
+    expect(summary.transfers).toHaveLength(2);
+  });
+
   it('separa investimentos do resultado e calcula o valor investido', () => {
     const summary = FinancialSummary.fromTransactions([
       new Transaction({ amount: 1000, description: 'Salário', postedAt: '2024-01-05' }),

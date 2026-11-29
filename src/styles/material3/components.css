@@ -1642,6 +1642,20 @@ th[aria-sort='descending'] .table-sort__icon {
   letter-spacing: var(--md-sys-typescale-title-small-tracking);
 }
 
+.transactions-bulk__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.transactions-bulk__total {
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-surface-container-lowest);
+  font-variant-numeric: tabular-nums;
+}
+
 .transactions-bulk__actions {
   display: flex;
   flex-wrap: wrap;

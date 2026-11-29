@@ -11,6 +11,7 @@ const CLASSIFICATION_SOURCES = new Set([
   'refund',
   'transfer',
   'account-transfer',
+  'account-transfer-pair',
 ]);
 
 /** @typedef {'income'|'expense'|'neutral'} TransactionDirection */
