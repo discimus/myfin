@@ -6,6 +6,7 @@ import {
   previousRange,
   startOfMonth,
 } from '../../core/utils/period.js';
+import { createOption } from '../dom.js';
 
 /**
  * Seletor de período com opções relativas ao extrato e intervalo personalizado.
@@ -200,17 +201,4 @@ export class PeriodSelector {
     this.#fromInput.removeEventListener('input', this.#clearCustomValidity);
     this.#toInput.removeEventListener('input', this.#clearCustomValidity);
   }
-}
-
-/**
- * @param {string} value
- * @param {string} label
- * @returns {HTMLOptionElement}
- */
-function createOption(value, label) {
-  const option = document.createElement('option');
-  option.value = value;
-  option.textContent = label;
-
-  return option;
 }

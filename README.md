@@ -1,6 +1,6 @@
 # MyFin
 
-Painel financeiro pessoal que roda inteiramente no navegador a partir de extratos `.ofx`.
+Painel financeiro pessoal que roda inteiramente no navegador a partir de extratos `.ofx` e `.qfx`.
 Nenhum arquivo é enviado para servidores: parsing, categorização, cálculos, gráficos e
 orçamento acontecem localmente.
 
@@ -26,11 +26,12 @@ orçamento acontecem localmente.
   transações sem categoria, média diária e maior despesa.
 - Detecção heurística de despesas recorrentes e possíveis assinaturas.
 - Orçamento mensal por categoria, salvo localmente.
-- Dados de exemplo para explorar a aplicação sem um arquivo real.
+- Dados de exemplo com um clique, abrindo o painel direto.
 - Persistência opcional da última sessão em IndexedDB e botão para apagar todos os dados
   locais.
 - Tema claro e escuro, com preferência do sistema e alternância manual.
 - Processamento de OFX SGML e XML, incluindo datas com fuso e entidades como `&amp;`.
+- Detecção do charset do arquivo (UTF-8 ou Windows-1252) antes do parsing.
 - Design System Material Design 3 com foco visível e suporte a `prefers-reduced-motion`.
 - Chart.js e Luxon carregados sob demanda.
 - Roboto variable self-hosted, sem requisições a fontes externas.
@@ -43,6 +44,8 @@ orçamento acontecem localmente.
   [chartjs-chart-sankey](https://chartjs-chart-sankey.pages.dev/) para o fluxo do dinheiro.
 - [Luxon](https://moment.github.io/luxon/) para datas OFX.
 - [Jest](https://jestjs.io/) para testes de domínio, parser, casos de uso e utilitários.
+- [Playwright](https://playwright.dev/) para testes dos fluxos críticos no navegador.
+- GitHub Actions para lint, testes, cobertura, build e E2E.
 - ESLint e Prettier.
 
 ## Como executar
@@ -68,6 +71,7 @@ O Vite abre a aplicação em `http://localhost:5173`.
 | `npm test`              | Executa os testes do Jest                  |
 | `npm run test:watch`    | Executa os testes em modo watch            |
 | `npm run test:coverage` | Gera relatório de cobertura                |
+| `npm run test:e2e`      | Executa os fluxos críticos com Playwright  |
 
 ## Estrutura
 
@@ -88,8 +92,9 @@ src/
 │   └── demo/            # Extrato OFX de demonstração
 ├── presentation/
 │   ├── components/      # Tabela, gráficos, dialogs, tabs, snackbar, orçamento
+│   ├── presenters/      # Apresentação do resumo e dos gráficos do dashboard
 │   ├── views/           # MainView
-│   ├── utils/           # Exportação CSV
+│   ├── utils/           # Exportação CSV e filtros de transações
 │   └── theme.js         # Leitura dos tokens para o Chart.js
 └── styles/
     ├── fonts.css        # Roboto variable self-hosted

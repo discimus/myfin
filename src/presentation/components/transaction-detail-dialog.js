@@ -1,6 +1,7 @@
 import { CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../../core/domain/category.js';
 import { formatDate } from '../../core/utils/date.js';
 import { formatCurrency } from '../../core/utils/number.js';
+import { createOption } from '../dom.js';
 
 /**
  * Diálogo de detalhe e reclassificação de uma transação.
@@ -148,17 +149,4 @@ export class TransactionDetailDialog {
     this.#elements.category.removeEventListener('change', this.#handleCategoryChange);
     this.#dialog.removeEventListener('cancel', this.#handleCancel);
   }
-}
-
-/**
- * @param {string} value
- * @param {string} label
- * @returns {HTMLOptionElement}
- */
-function createOption(value, label) {
-  const option = document.createElement('option');
-  option.value = value;
-  option.textContent = label;
-
-  return option;
 }

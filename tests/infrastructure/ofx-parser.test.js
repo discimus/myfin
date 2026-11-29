@@ -8,8 +8,17 @@ describe('OfxParser', () => {
   it('valida a extensão sem diferenciar maiúsculas de minúsculas', () => {
     expect(parser.canParse('extrato.ofx')).toBe(true);
     expect(parser.canParse('EXTRATO.OFX')).toBe(true);
+    expect(parser.canParse('extrato.qfx')).toBe(true);
+    expect(parser.canParse('EXTRATO.QFX')).toBe(true);
     expect(parser.canParse('extrato.csv')).toBe(false);
     expect(parser.canParse('')).toBe(false);
+  });
+
+  it('decodifica bytes em Windows-1252 antes de interpretar', async () => {
+    const bytes = Buffer.from(OFX_SGML_SAMPLE, 'latin1');
+    const result = await parser.parse(bytes);
+
+    expect(result.records[0].description).toBe('Salário & bônus');
   });
 
   it('interpreta OFX SGML, cabeçalho, conta e entidades', async () => {

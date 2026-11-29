@@ -3,6 +3,8 @@ import { BankAccount } from '../../core/domain/bank-account.js';
 import { FinancialSummary } from '../../core/domain/financial-summary.js';
 import { Transaction } from '../../core/domain/transaction.js';
 
+export const MAX_OFX_FILE_BYTES = 20 * 1024 * 1024;
+
 /**
  * Caso de uso: valida um arquivo, delega o parsing para a porta de parser,
  * converte os registros em entidades de domínio e guarda o resultado no
@@ -25,7 +27,53 @@ export class ParseOfxFile {
   }
 
   /**
-   * @param {{ name: string, text: () => Promise<string> }} file
+   * Lê o arquivo respeitando o limite de tamanho. Quando o navegador oferece
+   * `arrayBuffer`, entrega os bytes crus ao parser para que ele detecte o
+   * charset declarado no OFX (UTF-8, Windows-1252 etc.).
+   *
+   * @param {{
+   *   name: string,
+   *   size?: number,
+   *   text: () => Promise<string>,
+   *   arrayBuffer?: () => Promise<ArrayBuffer>
+   * }} file
+   * @returns {Promise<string|ArrayBuffer>}
+   */
+  async #readContent(file) {
+    if (Number.isFinite(file.size) && file.size > MAX_OFX_FILE_BYTES) {
+      throw new ParseError(
+        `O arquivo tem ${formatMegabytes(file.size)} e excede o limite de ${formatMegabytes(
+          MAX_OFX_FILE_BYTES,
+        )}.`,
+      );
+    }
+
+    if (typeof file.arrayBuffer === 'function') {
+      const buffer = await file.arrayBuffer();
+
+      if (buffer.byteLength === 0) {
+        throw new ParseError('O arquivo OFX está vazio.');
+      }
+
+      if (buffer.byteLength > MAX_OFX_FILE_BYTES) {
+        throw new ParseError(
+          `O arquivo excede o limite de ${formatMegabytes(MAX_OFX_FILE_BYTES)}.`,
+        );
+      }
+
+      return buffer;
+    }
+
+    return file.text();
+  }
+
+  /**
+   * @param {{
+   *   name: string,
+   *   size?: number,
+   *   text: () => Promise<string>,
+   *   arrayBuffer?: () => Promise<ArrayBuffer>
+   * }} file
    * @returns {Promise<{
    *   account: BankAccount,
    *   transactions: Transaction[],
@@ -36,25 +84,31 @@ export class ParseOfxFile {
    * }>}
    */
   async execute(file) {
-    if (!file || typeof file.text !== 'function' || typeof file.name !== 'string') {
+    const canRead = typeof file?.text === 'function' || typeof file?.arrayBuffer === 'function';
+
+    if (!file || typeof file.name !== 'string' || !canRead) {
       throw new ValidationError('Selecione um arquivo OFX para continuar.');
     }
 
     if (!this.parser.canParse(file.name)) {
       throw new UnsupportedFileError(
-        `"${file.name}" não é um arquivo OFX. Selecione um arquivo com a extensão .ofx.`,
+        `"${file.name}" não é um arquivo OFX. Selecione um arquivo com a extensão .ofx ou .qfx.`,
       );
     }
 
     let content;
 
     try {
-      content = await file.text();
+      content = await this.#readContent(file);
     } catch (cause) {
+      if (cause instanceof AppError) {
+        throw cause;
+      }
+
       throw new ParseError('Não foi possível ler o arquivo selecionado.', { cause });
     }
 
-    if (!content || !content.trim()) {
+    if (typeof content === 'string' && !content.trim()) {
       throw new ParseError('O arquivo OFX está vazio.');
     }
 
@@ -117,4 +171,14 @@ export class ParseOfxFile {
       metadata: parsed.metadata ?? {},
     };
   }
+}
+
+/**
+ * @param {number} bytes
+ * @returns {string}
+ */
+function formatMegabytes(bytes) {
+  const megabytes = Math.round((bytes / (1024 * 1024)) * 10) / 10;
+
+  return `${megabytes} MB`;
 }

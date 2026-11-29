@@ -40,7 +40,7 @@
     </div>
 
     <noscript>
-      <p class="md-banner" role="alert" style="margin: 24px auto; max-width: 720px">
+      <p class="md-banner md-banner--page" role="alert">
         <svg class="md-banner__icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
         </svg>
@@ -139,7 +139,7 @@
             </svg>
             <div class="file-drop__text">
               <span class="file-drop__title">Arraste seu arquivo aqui</span>
-              <span class="file-drop__hint">Formato aceito: .ofx</span>
+              <span class="file-drop__hint">Formatos aceitos: .ofx e .qfx</span>
             </div>
           </div>
 
@@ -147,7 +147,7 @@
             id="ofx-file"
             class="visually-hidden"
             type="file"
-            accept=".ofx,.OFX"
+            accept=".ofx,.qfx,.OFX,.QFX"
             aria-describedby="file-help"
           />
           <label class="md-button md-button--filled" for="ofx-file">
@@ -700,11 +700,16 @@
       </footer>
     </main>
 
-    <dialog id="import-review" class="md-dialog" aria-labelledby="import-review-title">
+    <dialog
+      id="import-review"
+      class="md-dialog"
+      aria-labelledby="import-review-title"
+      aria-describedby="import-review-description"
+    >
       <div class="md-dialog__content">
         <div class="md-dialog__header">
           <h2 id="import-review-title">Revisar importação</h2>
-          <p class="supporting-text">
+          <p id="import-review-description" class="supporting-text">
             Confira a conta, o período e os avisos antes de abrir o painel.
           </p>
         </div>
@@ -745,7 +750,7 @@
           <button id="review-cancel" class="md-button md-button--text" type="button">
             Trocar arquivo
           </button>
-          <button id="review-confirm" class="md-button md-button--filled" type="button">
+          <button id="review-confirm" class="md-button md-button--filled" type="button" autofocus>
             Abrir painel
           </button>
         </div>
@@ -756,6 +761,7 @@
       id="transaction-dialog"
       class="md-dialog md-dialog--sheet"
       aria-labelledby="transaction-dialog-title"
+      aria-describedby="detail-description"
     >
       <div class="md-dialog__content">
         <div class="sheet-handle" aria-hidden="true"></div>
@@ -783,7 +789,7 @@
 
         <label class="md-field" for="transaction-category">
           <span class="md-field__label">Categoria</span>
-          <select id="transaction-category" class="md-select"></select>
+          <select id="transaction-category" class="md-select" autofocus></select>
         </label>
 
         <label class="md-checkbox">
@@ -807,15 +813,20 @@
       </div>
     </dialog>
 
-    <dialog id="clear-data-dialog" class="md-dialog" aria-labelledby="clear-data-title">
+    <dialog
+      id="clear-data-dialog"
+      class="md-dialog"
+      aria-labelledby="clear-data-title"
+      aria-describedby="clear-data-description"
+    >
       <div class="md-dialog__content">
         <h2 id="clear-data-title">Apagar dados locais?</h2>
-        <p class="supporting-text">
+        <p id="clear-data-description" class="supporting-text">
           Isso remove o extrato salvo, as categorias personalizadas e os orçamentos deste navegador.
           O tema escolhido é mantido.
         </p>
         <div class="md-dialog__actions">
-          <button id="clear-data-cancel" class="md-button md-button--text" type="button">
+          <button id="clear-data-cancel" class="md-button md-button--text" type="button" autofocus>
             Cancelar
           </button>
           <button

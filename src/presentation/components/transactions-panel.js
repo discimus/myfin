@@ -1,6 +1,8 @@
-import { CATEGORIES, getCategoryLabel, normalizeText } from '../../core/domain/category.js';
+import { CATEGORIES, getCategoryLabel } from '../../core/domain/category.js';
 import { formatDate } from '../../core/utils/date.js';
 import { formatCurrency } from '../../core/utils/number.js';
+import { createOption } from '../dom.js';
+import { buildSearchIndex, filterTransactions } from '../utils/transaction-filter.js';
 
 const TYPE_LABELS = {
   all: 'Todos',
@@ -17,6 +19,8 @@ export class TransactionsPanel {
   #elements;
   #transactions = [];
   #byKey = new Map();
+  #searchIndex = new WeakMap();
+  #searchTimer = null;
   #currency = 'BRL';
   #filters = {
     query: '',
@@ -42,7 +46,11 @@ export class TransactionsPanel {
    *     count: HTMLElement,
    *     tableScroll: HTMLElement,
    *     tableHint: HTMLElement,
-   *     exportButton: HTMLButtonElement
+   *     exportButton: HTMLButtonElement,
+   *     pagination: HTMLElement,
+   *     pagePrev: HTMLButtonElement,
+   *     pageNext: HTMLButtonElement,
+   *     pageInfo: HTMLElement
    *   },
    *   onSelect: (transaction: import('../../core/domain/transaction.js').Transaction) => void,
    *   onExport: (transactions: import('../../core/domain/transaction.js').Transaction[]) => void
@@ -74,8 +82,10 @@ export class TransactionsPanel {
    * }} input
    */
   setData({ transactions, currency = 'BRL', preserveFilters = false }) {
+    this.#clearSearchTimer();
     this.#transactions = Array.isArray(transactions) ? transactions : [];
     this.#byKey = new Map(this.#transactions.map((transaction) => [transaction.key, transaction]));
+    this.#searchIndex = buildSearchIndex(this.#transactions);
     this.#currency = currency;
 
     if (!preserveFilters) {
@@ -117,65 +127,7 @@ export class TransactionsPanel {
   }
 
   getFilteredTransactions() {
-    const query = normalizeText(this.#filters.query);
-    const filtered = this.#transactions.filter((transaction) => {
-      if (this.#filters.category === 'uncategorized') {
-        if (transaction.categoryId !== null) {
-          return false;
-        }
-      } else if (
-        this.#filters.category !== 'all' &&
-        transaction.categoryId !== this.#filters.category
-      ) {
-        return false;
-      }
-
-      if (this.#filters.type === 'income' && !transaction.countsAsIncome) {
-        return false;
-      }
-
-      if (this.#filters.type === 'expense' && !transaction.countsAsExpense) {
-        return false;
-      }
-
-      if (this.#filters.type === 'transfer' && !transaction.isTransfer) {
-        return false;
-      }
-
-      if (this.#filters.type === 'refund' && !transaction.countsAsRefund) {
-        return false;
-      }
-
-      if (query) {
-        const haystack = normalizeText(
-          `${transaction.description} ${transaction.merchant ?? ''} ${getCategoryLabel(
-            transaction.categoryId,
-          )}`,
-        );
-
-        if (!haystack.includes(query)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-
-    return filtered.sort((first, second) => {
-      if (this.#filters.sort === 'date-asc') {
-        return first.isoDate.localeCompare(second.isoDate);
-      }
-
-      if (this.#filters.sort === 'amount-desc') {
-        return Math.abs(second.amount) - Math.abs(first.amount);
-      }
-
-      if (this.#filters.sort === 'amount-asc') {
-        return Math.abs(first.amount) - Math.abs(second.amount);
-      }
-
-      return second.isoDate.localeCompare(first.isoDate);
-    });
+    return filterTransactions(this.#transactions, this.#filters, this.#searchIndex);
   }
 
   /**
@@ -195,6 +147,7 @@ export class TransactionsPanel {
   }
 
   resetFilters = ({ render = true } = {}) => {
+    this.#clearSearchTimer();
     this.#filters = {
       query: '',
       category: 'all',
@@ -215,22 +168,37 @@ export class TransactionsPanel {
   #handleSearch = (event) => {
     this.#filters.query = event.currentTarget.value;
     this.#page = 1;
-    this.render();
+
+    this.#clearSearchTimer();
+    this.#searchTimer = setTimeout(() => {
+      this.#searchTimer = null;
+      this.render();
+    }, 120);
   };
 
+  #clearSearchTimer() {
+    if (this.#searchTimer) {
+      clearTimeout(this.#searchTimer);
+      this.#searchTimer = null;
+    }
+  }
+
   #handleCategoryChange = (event) => {
+    this.#clearSearchTimer();
     this.#filters.category = event.currentTarget.value;
     this.#page = 1;
     this.render();
   };
 
   #handleTypeChange = (event) => {
+    this.#clearSearchTimer();
     this.#filters.type = event.currentTarget.value;
     this.#page = 1;
     this.render();
   };
 
   #handleSortChange = (event) => {
+    this.#clearSearchTimer();
     this.#filters.sort = event.currentTarget.value;
     this.#page = 1;
     this.render();
@@ -276,6 +244,8 @@ export class TransactionsPanel {
     }
 
     const filter = button.dataset.clearFilter;
+
+    this.#clearSearchTimer();
 
     if (filter === 'query') {
       this.#filters.query = '';
@@ -443,6 +413,7 @@ export class TransactionsPanel {
   };
 
   destroy() {
+    this.#clearSearchTimer();
     this.#elements.search.removeEventListener('input', this.#handleSearch);
     this.#elements.category.removeEventListener('change', this.#handleCategoryChange);
     this.#elements.type.removeEventListener('change', this.#handleTypeChange);
@@ -472,17 +443,4 @@ function typeLabel(transaction) {
   }
 
   return transaction.amount >= 0 ? 'Receita' : 'Despesa';
-}
-
-/**
- * @param {string} value
- * @param {string} label
- * @returns {HTMLOptionElement}
- */
-function createOption(value, label) {
-  const option = document.createElement('option');
-  option.value = value;
-  option.textContent = label;
-
-  return option;
 }

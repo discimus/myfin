@@ -267,6 +267,9 @@
   --md-sys-spacing-10: 40px;
   --md-sys-spacing-12: 48px;
   --md-sys-spacing-16: 64px;
+
+  /* Layout ------------------------------------------------------------- */
+  --md-app-bar-height: 73px;
 }
 
 :root[data-theme='dark'] {

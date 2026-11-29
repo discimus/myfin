@@ -12,5 +12,13 @@ module.exports = {
     'src/presentation/utils/**/*.js',
   ],
   coverageProvider: 'v8',
+  coverageThreshold: {
+    global: {
+      statements: 89,
+      branches: 80,
+      functions: 78,
+      lines: 89,
+    },
+  },
   clearMocks: true,
 };

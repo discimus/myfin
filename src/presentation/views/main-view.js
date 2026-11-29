@@ -1,8 +1,7 @@
 import { AppError } from '../../core/errors.js';
 import { normalizeText } from '../../core/domain/category.js';
 import { formatDate } from '../../core/utils/date.js';
-import { formatCurrency, formatInteger, formatPercent } from '../../core/utils/number.js';
-import { Chart } from '../components/chart.js';
+import { formatInteger } from '../../core/utils/number.js';
 import { FileInput } from '../components/file-input.js';
 import { ImportReviewDialog } from '../components/import-review-dialog.js';
 import { InsightsPanel } from '../components/insights-panel.js';
@@ -12,6 +11,7 @@ import { Snackbar } from '../components/snackbar.js';
 import { Tabs } from '../components/tabs.js';
 import { TransactionDetailDialog } from '../components/transaction-detail-dialog.js';
 import { TransactionsPanel } from '../components/transactions-panel.js';
+import { DashboardPresenter } from '../presenters/dashboard-presenter.js';
 import { readChartTheme } from '../theme.js';
 import { downloadTransactionsCsv } from '../utils/csv.js';
 
@@ -33,7 +33,7 @@ export class MainView {
   #fileInput;
   #periodSelector;
   #tabs;
-  #charts;
+  #dashboardPresenter;
   #transactionsPanel;
   #overviewInsights;
   #insightsPanel;
@@ -46,7 +46,6 @@ export class MainView {
   #rawTransactions = [];
   #classifiedTransactions = [];
   #dashboard = null;
-  #distributionMode = 'expenses';
   #activeFileName = '';
   #pendingFileName = '';
 
@@ -96,30 +95,6 @@ export class MainView {
       fileNameElement: this.#elements.fileName,
       onSelect: (file) => this.#processFile(file),
     });
-
-    this.#charts = {
-      flow: new Chart({
-        builder: this.#chartBuilder,
-        canvas: this.#elements.flowCanvas,
-        descriptionElement: this.#elements.flowDescription,
-        emptyElement: this.#elements.flowEmpty,
-        kind: 'flow',
-      }),
-      distribution: new Chart({
-        builder: this.#chartBuilder,
-        canvas: this.#elements.distributionCanvas,
-        descriptionElement: this.#elements.distributionDescription,
-        emptyElement: this.#elements.distributionEmpty,
-        kind: 'doughnut',
-      }),
-      sankey: new Chart({
-        builder: this.#chartBuilder,
-        canvas: this.#elements.sankeyCanvas,
-        descriptionElement: this.#elements.sankeyDescription,
-        emptyElement: this.#elements.sankeyEmpty,
-        kind: 'sankey',
-      }),
-    };
 
     this.#periodSelector = new PeriodSelector({
       select: this.#elements.periodSelect,
@@ -177,17 +152,18 @@ export class MainView {
       close: this.#elements.snackbarClose,
     });
 
+    this.#dashboardPresenter = new DashboardPresenter({
+      elements: this.#elements,
+      chartBuilder: this.#chartBuilder,
+      snackbar: this.#snackbar,
+      onAnnounce: (message) => this.#announce(message),
+    });
+
     this.#elements.demoButton.addEventListener('click', this.#handleDemo);
     this.#elements.overviewSeeInsights.addEventListener('click', this.#handleOverviewSeeInsights);
     this.#elements.clearData.addEventListener('click', this.#openClearDialog);
     this.#elements.clearDataCancel.addEventListener('click', this.#closeClearDialog);
     this.#elements.clearDataConfirm.addEventListener('click', this.#handleClearConfirm);
-
-    for (const button of this.#elements.distributionButtons) {
-      button.addEventListener('click', this.#handleDistributionClick);
-    }
-
-    this.#syncDistributionButtons();
   }
 
   /**
@@ -244,7 +220,7 @@ export class MainView {
     this.#chartBuilder.setTheme(readChartTheme());
 
     if (this.#dashboard) {
-      void this.#renderCharts(this.#dashboard);
+      void this.#dashboardPresenter.refreshCharts();
     }
   }
 
@@ -357,13 +333,14 @@ export class MainView {
   }
 
   #handleDemo = () => {
-    this.#processFile(this.#demoFile);
+    void this.#processFile(this.#demoFile, { skipReview: true });
   };
 
   /**
    * @param {{ name: string, text: () => Promise<string> }} file
+   * @param {{ skipReview?: boolean }} [options]
    */
-  async #processFile(file) {
+  async #processFile(file, { skipReview = false } = {}) {
     if (this.#processing) {
       return;
     }
@@ -376,6 +353,22 @@ export class MainView {
 
     try {
       const result = await this.#parseOfxFile.execute(file);
+
+      if (skipReview) {
+        const activated = await this.#handleImportConfirm({ result, remember: false });
+
+        if (activated && result.warnings.length > 0) {
+          this.#snackbar.show(
+            `${formatInteger(result.warnings.length)} ${
+              result.warnings.length === 1 ? 'aviso' : 'avisos'
+            } na importação do exemplo.`,
+            { duration: 7000 },
+          );
+        }
+
+        return;
+      }
+
       this.#importReview.open(result);
     } catch (error) {
       if (!(error instanceof AppError)) {
@@ -411,9 +404,13 @@ export class MainView {
       this.#pendingFileName = '';
       await this.#persistSession(remember, result);
       this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      return true;
     } catch (error) {
       console.error(error);
       this.#showAlert('Não foi possível abrir o painel com este extrato.');
+
+      return false;
     }
   };
 
@@ -497,8 +494,6 @@ export class MainView {
 
     const dashboard = this.#dashboard;
     this.#elements.accountInfo.textContent = this.#account.displayLabel;
-    this.#elements.periodCaption.textContent = this.#buildPeriodCaption(dashboard);
-    this.#renderSummary(dashboard);
     this.#transactionsPanel.setData({
       transactions: dashboard.transactions,
       currency: dashboard.currency,
@@ -520,216 +515,7 @@ export class MainView {
       currency: dashboard.currency,
       period: dashboard.period,
     });
-    void this.#renderCharts(dashboard);
-  }
-
-  #buildPeriodCaption(dashboard) {
-    const range =
-      dashboard.period.from === dashboard.period.to
-        ? formatDate(dashboard.period.from)
-        : `${formatDate(dashboard.period.from)} a ${formatDate(dashboard.period.to)}`;
-
-    return dashboard.previousSummary && dashboard.previousSummary.transactionCount > 0
-      ? `${range} · comparado ao período anterior`
-      : range;
-  }
-
-  /**
-   * @param {ReturnType<import('../../application/usecases/build-dashboard.js').BuildDashboard['execute']>} dashboard
-   */
-  #renderSummary(dashboard) {
-    const { summary, currency } = dashboard;
-
-    this.#elements.totalIncome.textContent = formatCurrency(summary.totalIncome, currency);
-    this.#elements.totalExpenses.textContent = formatCurrency(summary.netExpenses, currency);
-    this.#elements.balance.textContent = formatCurrency(summary.balance, currency);
-    this.#elements.incomeCount.textContent = `${formatInteger(summary.incomeCount)} ${
-      summary.incomeCount === 1 ? 'entrada' : 'entradas'
-    }`;
-    this.#elements.expenseCount.textContent = `${formatInteger(summary.expenseCount)} ${
-      summary.expenseCount === 1 ? 'saída' : 'saídas'
-    }${
-      summary.totalRefunds > 0
-        ? ` · ${formatCurrency(summary.totalRefunds, currency)} estornados`
-        : ''
-    }`;
-    this.#elements.balanceCount.textContent = `${formatInteger(summary.transactionCount)} ${
-      summary.transactionCount === 1 ? 'transação' : 'transações'
-    }`;
-
-    const balanceState =
-      summary.balance > 0 ? 'is-positive' : summary.balance < 0 ? 'is-negative' : 'is-neutral';
-    this.#elements.balanceCard.classList.remove('is-positive', 'is-negative', 'is-neutral');
-    this.#elements.balanceCard.classList.add(balanceState);
-
-    this.#renderDelta(this.#elements.incomeDelta, summary.totalIncome, dashboard, {
-      currency,
-      invert: false,
-    });
-    this.#renderDelta(this.#elements.expenseDelta, summary.netExpenses, dashboard, {
-      currency,
-      invert: true,
-    });
-    this.#renderDelta(this.#elements.balanceDelta, summary.balance, dashboard, {
-      currency,
-      invert: false,
-      absolute: true,
-    });
-  }
-
-  /**
-   * @param {HTMLElement} element
-   * @param {number} current
-   * @param {ReturnType<import('../../application/usecases/build-dashboard.js').BuildDashboard['execute']>} dashboard
-   * @param {{ currency: string, invert: boolean, absolute?: boolean }} options
-   */
-  #renderDelta(element, current, dashboard, { currency, invert, absolute = false }) {
-    element.classList.remove('is-positive', 'is-negative', 'is-neutral');
-
-    if (!dashboard.previousSummary) {
-      element.textContent = 'Sem comparação';
-      element.classList.add('is-neutral');
-      element.removeAttribute('title');
-      return;
-    }
-
-    const previous =
-      element === this.#elements.balanceDelta
-        ? dashboard.previousSummary.balance
-        : element === this.#elements.incomeDelta
-          ? dashboard.previousSummary.totalIncome
-          : dashboard.previousSummary.netExpenses;
-
-    if (previous === 0) {
-      element.textContent = current === 0 ? 'Sem movimento' : 'Sem base anterior';
-      element.classList.add('is-neutral');
-      element.title = `Período anterior: ${formatCurrency(previous, currency)}`;
-      return;
-    }
-
-    const difference = current - previous;
-    const tone =
-      difference === 0
-        ? 'is-neutral'
-        : difference > 0
-          ? invert
-            ? 'is-negative'
-            : 'is-positive'
-          : invert
-            ? 'is-positive'
-            : 'is-negative';
-    element.classList.add(tone);
-    element.title = `Período anterior: ${formatCurrency(previous, currency)}`;
-
-    if (absolute) {
-      element.textContent = `${
-        difference > 0 ? '+' : ''
-      }${formatCurrency(difference, currency)} vs anterior`;
-      return;
-    }
-
-    const percentage = Math.abs(difference / previous);
-    element.textContent = `${difference > 0 ? '↑' : difference < 0 ? '↓' : '→'} ${formatPercent(
-      percentage,
-    )} vs anterior`;
-  }
-
-  /**
-   * @param {ReturnType<import('../../application/usecases/build-dashboard.js').BuildDashboard['execute']>} dashboard
-   */
-  async #renderCharts(dashboard) {
-    this.#charts.flow.setCurrency(dashboard.currency);
-    this.#charts.distribution.setCurrency(dashboard.currency);
-    this.#charts.sankey.setCurrency(dashboard.currency);
-    this.#syncDistributionButtons();
-
-    const outcomes = await Promise.allSettled([
-      this.#renderFlowChart(dashboard),
-      this.#renderDistributionChart(dashboard),
-      this.#renderSankeyChart(dashboard),
-    ]);
-
-    if (outcomes.some((outcome) => outcome.status === 'rejected')) {
-      for (const outcome of outcomes) {
-        if (outcome.status === 'rejected') {
-          console.error('Falha ao renderizar gráfico.', outcome.reason);
-        }
-      }
-
-      this.#snackbar.show('Alguns gráficos não puderam ser exibidos.', {
-        duration: 6000,
-      });
-    }
-  }
-
-  #renderFlowChart(dashboard) {
-    const flow = dashboard.reports.charts.flowByDay;
-
-    return this.#charts.flow.render({
-      labels: flow.labels,
-      datasets: [
-        { label: 'Receitas', values: flow.incomes, counts: flow.incomeCounts },
-        { label: 'Despesas', values: flow.expenses, counts: flow.expenseCounts },
-      ],
-    });
-  }
-
-  #renderDistributionChart(dashboard) {
-    const isIncome = this.#distributionMode === 'income';
-    const series = isIncome
-      ? dashboard.reports.charts.incomeByCategory
-      : dashboard.reports.charts.expensesByCategory;
-
-    this.#charts.distribution.setEmptyMessage(
-      isIncome
-        ? 'Nenhuma receita encontrada no período.'
-        : 'Nenhuma despesa encontrada no período.',
-    );
-
-    return this.#charts.distribution.render({
-      ...series,
-      label: isIncome ? 'Receitas' : 'Despesas',
-    });
-  }
-
-  #renderSankeyChart(dashboard) {
-    const sankey = dashboard.reports.charts.sankey;
-
-    this.#charts.sankey.setEmptyMessage('Nenhuma entrada ou despesa encontrada no período.');
-
-    return this.#charts.sankey.render(sankey);
-  }
-
-  #handleDistributionClick = async (event) => {
-    const mode = event.currentTarget.dataset.distribution;
-
-    if ((mode !== 'income' && mode !== 'expenses') || mode === this.#distributionMode) {
-      return;
-    }
-
-    this.#distributionMode = mode;
-    this.#syncDistributionButtons();
-
-    if (!this.#dashboard) {
-      return;
-    }
-
-    try {
-      await this.#renderDistributionChart(this.#dashboard);
-      this.#announce(`Distribuição de ${mode === 'income' ? 'receitas' : 'despesas'} exibida.`);
-    } catch (error) {
-      console.error(error);
-      this.#snackbar.show('Não foi possível atualizar o gráfico de distribuição.');
-    }
-  };
-
-  #syncDistributionButtons() {
-    for (const button of this.#elements.distributionButtons) {
-      button.setAttribute(
-        'aria-pressed',
-        String(button.dataset.distribution === this.#distributionMode),
-      );
-    }
+    void this.#dashboardPresenter.render(dashboard);
   }
 
   #handleInsightAction = (action) => {
@@ -855,16 +641,12 @@ export class MainView {
     this.#rawTransactions = [];
     this.#classifiedTransactions = [];
     this.#dashboard = null;
-    this.#distributionMode = 'expenses';
     this.#activeFileName = '';
     this.#pendingFileName = '';
     this.#fileInput.reset();
     this.#periodSelector.clear();
     this.#clearAlert();
-    this.#syncDistributionButtons();
-    this.#charts.flow.destroy();
-    this.#charts.distribution.destroy();
-    this.#charts.sankey.destroy();
+    this.#dashboardPresenter.reset();
     this.#elements.results.hidden = true;
     this.#elements.tip.hidden = false;
     this.#tabs.setActive('overview');
@@ -982,15 +764,7 @@ export class MainView {
     this.#elements.clearData.removeEventListener('click', this.#openClearDialog);
     this.#elements.clearDataCancel.removeEventListener('click', this.#closeClearDialog);
     this.#elements.clearDataConfirm.removeEventListener('click', this.#handleClearConfirm);
-
-    for (const button of this.#elements.distributionButtons) {
-      button.removeEventListener('click', this.#handleDistributionClick);
-    }
-
-    for (const chart of Object.values(this.#charts)) {
-      chart.destroy();
-    }
-
+    this.#dashboardPresenter.destroy();
     this.#chartBuilder.destroyAll();
   }
 }

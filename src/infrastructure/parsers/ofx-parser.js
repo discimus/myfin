@@ -1,6 +1,7 @@
 import { ParseError } from '../../core/errors.js';
 import { StatementParser } from '../../core/ports/parser.js';
 import { normalizeCurrency } from '../../core/utils/number.js';
+import { decodeOfxBuffer } from './ofx-encoding.js';
 import { parseOfxDate } from './ofx-date.js';
 
 const STMTTRN_PATTERN =
@@ -17,23 +18,25 @@ export class OfxParser extends StatementParser {
    * @returns {boolean}
    */
   canParse(fileName) {
-    return typeof fileName === 'string' && /\.ofx$/i.test(fileName.trim());
+    return typeof fileName === 'string' && /\.(ofx|qfx)$/i.test(fileName.trim());
   }
 
   /**
-   * @param {string} content
+   * @param {string|ArrayBuffer|ArrayBufferView} content
    * @returns {Promise<import('../../core/ports/parser.js').ParsedStatement>}
    */
   async parse(content) {
-    if (typeof content !== 'string' || !content.trim()) {
+    const text = typeof content === 'string' ? content : decodeOfxBuffer(content);
+
+    if (!text.trim()) {
       throw new ParseError('O conteúdo do arquivo OFX está vazio.');
     }
 
-    if (!/<OFX>/i.test(content)) {
+    if (!/<OFX>/i.test(text)) {
       throw new ParseError('O arquivo não contém uma estrutura OFX válida.');
     }
 
-    const blocks = this.#extractTransactionBlocks(content);
+    const blocks = this.#extractTransactionBlocks(text);
 
     if (blocks.length === 0) {
       throw new ParseError('Nenhuma transação (<STMTTRN>) foi encontrada no arquivo OFX.');
@@ -67,16 +70,16 @@ export class OfxParser extends StatementParser {
 
     return {
       account: {
-        currency: normalizeCurrency(this.#field(content, 'CURDEF'), 'BRL'),
-        bankCode: this.#field(content, 'BANKID') || '',
-        branch: this.#field(content, 'BRANCHID') || '',
-        accountNumber: this.#field(content, 'ACCTID') || '',
-        accountType: this.#field(content, 'ACCTTYPE') || '',
+        currency: normalizeCurrency(this.#field(text, 'CURDEF'), 'BRL'),
+        bankCode: this.#field(text, 'BANKID') || '',
+        branch: this.#field(text, 'BRANCHID') || '',
+        accountNumber: this.#field(text, 'ACCTID') || '',
+        accountType: this.#field(text, 'ACCTTYPE') || '',
       },
       records,
       warnings,
       metadata: {
-        ofxHeader: this.#parseHeader(content),
+        ofxHeader: this.#parseHeader(text),
       },
     };
   }

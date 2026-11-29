@@ -1,4 +1,4 @@
-import { ParseOfxFile } from '../../src/application/usecases/parse-ofx-file.js';
+import { MAX_OFX_FILE_BYTES, ParseOfxFile } from '../../src/application/usecases/parse-ofx-file.js';
 import { ParseError, UnsupportedFileError, ValidationError } from '../../src/core/errors.js';
 import { InMemoryTransactionRepository } from '../../src/infrastructure/repositories/in-memory-transaction-repository.js';
 
@@ -117,6 +117,46 @@ describe('ParseOfxFile', () => {
       UnsupportedFileError,
     );
     expect(parser.parse).not.toHaveBeenCalled();
+  });
+
+  it('entrega os bytes crus ao parser quando o navegador suporta arrayBuffer', async () => {
+    const buffer = new ArrayBuffer(16);
+    const parser = parserReturning(validPayload);
+    const file = {
+      name: 'extrato.ofx',
+      size: buffer.byteLength,
+      arrayBuffer: jest.fn().mockResolvedValue(buffer),
+    };
+    const useCase = new ParseOfxFile({ parser });
+
+    await useCase.execute(file);
+
+    expect(parser.parse).toHaveBeenCalledWith(buffer);
+  });
+
+  it('rejeita arquivos acima do limite sem lê-los', async () => {
+    const file = {
+      name: 'extrato.ofx',
+      size: MAX_OFX_FILE_BYTES + 1,
+      text: jest.fn(),
+      arrayBuffer: jest.fn(),
+    };
+    const useCase = new ParseOfxFile({ parser: parserReturning(validPayload) });
+
+    await expect(useCase.execute(file)).rejects.toBeInstanceOf(ParseError);
+    expect(file.arrayBuffer).not.toHaveBeenCalled();
+    expect(file.text).not.toHaveBeenCalled();
+  });
+
+  it('rejeita buffer vazio', async () => {
+    const file = {
+      name: 'extrato.ofx',
+      size: 0,
+      arrayBuffer: jest.fn().mockResolvedValue(new ArrayBuffer(0)),
+    };
+    const useCase = new ParseOfxFile({ parser: parserReturning(validPayload) });
+
+    await expect(useCase.execute(file)).rejects.toBeInstanceOf(ParseError);
   });
 
   it('rejeita arquivos vazios', async () => {

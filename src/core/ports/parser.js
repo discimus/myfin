@@ -25,7 +25,8 @@ export class StatementParser {
   }
 
   /**
-   * @param {string} _content
+   * @param {string|ArrayBuffer|ArrayBufferView} _content Texto já decodificado
+   * ou bytes crus para que a implementação detecte o charset.
    * @returns {Promise<ParsedStatement>}
    */
   async parse(_content) {

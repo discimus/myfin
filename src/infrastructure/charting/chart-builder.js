@@ -315,6 +315,7 @@ export class ChartBuilder {
     const colors = Object.fromEntries(
       nodes.map((node) => [node.key, this.#sankeyColor(node.kind)]),
     );
+    const compact = canvas.clientWidth > 0 && canvas.clientWidth < 520;
     const inflow = flows
       .filter((flow) => flow.to === 'total')
       .reduce((accumulator, flow) => accumulator + flow.flow, 0);
@@ -337,15 +338,15 @@ export class ChartBuilder {
             colorTo: (context) => colors[context.raw.to] ?? this.#theme.expense,
             flowColor: (context) => resolveFlowColor(context, 0.55),
             hoverFlowColor: (context) => resolveFlowColor(context, 0.75),
-            nodeWidth: 14,
-            nodePadding: 12,
+            nodeWidth: compact ? 10 : 14,
+            nodePadding: compact ? 8 : 12,
             nodeMinSize: 2,
             nodeAlign: 'start',
             size: 'max',
             nodeLabels: {
               color: this.#theme.text,
-              padding: 2,
-              font: { family: this.#theme.fontFamily, size: 11 },
+              padding: compact ? 1 : 2,
+              font: { family: this.#theme.fontFamily, size: compact ? 10 : 11 },
             },
           },
         ],
@@ -354,7 +355,7 @@ export class ChartBuilder {
         responsive: true,
         maintainAspectRatio: false,
         animation: prefersReducedMotion() ? false : { duration: 350 },
-        layout: { padding: { top: 8, bottom: 8, left: 8, right: 8 } },
+        layout: { padding: compact ? 4 : 8 },
         plugins: {
           legend: { display: false },
           tooltip: {

@@ -50,6 +50,7 @@ Mapa dos arquivos que **não devem** ser versionados, dos que são **gerados** e
 | `README.md`                                                          | Documentação principal                 |
 | `.editorconfig`, `.gitignore`, `.prettierrc.json`, `.prettierignore` | Padronização do projeto                |
 | `eslint.config.js`, `jest.config.cjs`, `babel.config.cjs`            | Qualidade e testes                     |
+| `.github/workflows/ci.yml`, `playwright.config.js`                   | Pipeline de CI e testes E2E            |
 
 ## Checklist rápido
 

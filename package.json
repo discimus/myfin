@@ -14,7 +14,8 @@
     "format:check": "prettier --check .",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage"
+    "test:coverage": "jest --coverage",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=20.19"
@@ -29,6 +30,7 @@
     "@babel/core": "^8.1.4",
     "@babel/preset-env": "^8.1.4",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
     "babel-jest": "^30.5.2",
     "eslint": "^10.16.0",
     "fake-indexeddb": "^6.2.8",
