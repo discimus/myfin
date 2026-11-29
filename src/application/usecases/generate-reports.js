@@ -1,9 +1,7 @@
 import { ValidationError } from '../../core/errors.js';
 import { FinancialSummary } from '../../core/domain/financial-summary.js';
 import { getCategoryLabel } from '../../core/domain/category.js';
-import { addMonths } from '../../core/utils/period.js';
-
-const TREND_MONTHS = 6;
+import { addMonths, startOfMonth } from '../../core/utils/period.js';
 
 /**
  * @typedef {Object} ChartSeries
@@ -84,8 +82,8 @@ export class GenerateReports {
   }
 
   /**
-   * Evolução dos últimos meses, incluindo meses sem movimento. Estornos
-   * entram no saldo, mas não nas barras de despesa bruta.
+   * Evolução de todos os meses do período selecionado, incluindo meses sem
+   * movimento. Estornos entram no saldo, mas não nas barras de despesa bruta.
    *
    * @param {import('../../core/domain/transaction.js').Transaction[]} transactions
    * @param {{ from: string, to: string }|null} period
@@ -96,22 +94,39 @@ export class GenerateReports {
       return { labels: [], incomes: [], expenses: [], balances: [] };
     }
 
-    const latestDate =
-      period?.to ??
-      [...transactions]
-        .map((transaction) => transaction.isoDate)
-        .sort((first, second) => first.localeCompare(second))
-        .at(-1);
-    const endMonth = latestDate.slice(0, 7);
-    const months = [];
+    const dates = transactions
+      .map((transaction) => transaction.isoDate)
+      .filter(Boolean)
+      .sort((first, second) => first.localeCompare(second));
+    const from = period?.from ?? dates[0];
+    const to = period?.to ?? dates.at(-1);
 
-    for (let offset = TREND_MONTHS - 1; offset >= 0; offset -= 1) {
-      months.push(addMonths(`${endMonth}-01`, -offset).slice(0, 7));
+    if (!/^\d{4}-\d{2}/.test(from ?? '') || !/^\d{4}-\d{2}/.test(to ?? '') || from > to) {
+      return { labels: [], incomes: [], expenses: [], balances: [] };
+    }
+
+    const months = [];
+    const lastMonth = to.slice(0, 7);
+    let cursor = startOfMonth(from);
+
+    while (cursor.slice(0, 7) <= lastMonth) {
+      months.push(cursor.slice(0, 7));
+      const next = addMonths(cursor, 1);
+
+      if (next === cursor) {
+        break;
+      }
+
+      cursor = next;
     }
 
     const groups = new Map(months.map((month) => [month, { income: 0, expenses: 0, refunds: 0 }]));
 
     for (const transaction of transactions) {
+      if (transaction.isoDate < from || transaction.isoDate > to) {
+        continue;
+      }
+
       const group = groups.get(transaction.isoDate.slice(0, 7));
 
       if (!group) {

@@ -245,7 +245,7 @@ export class Chart {
     const expenses = sum(series.expenses ?? []);
     const balance = sum(series.balances ?? []);
 
-    return `Evolução de ${labels.length} meses. Receitas de ${formatCurrency(
+    return `Evolução de ${labels.length} ${labels.length === 1 ? 'mês' : 'meses'}. Receitas de ${formatCurrency(
       income,
       this.#currency,
     )}, despesas de ${formatCurrency(expenses, this.#currency)} e saldo de ${formatCurrency(

@@ -114,7 +114,7 @@ describe('GenerateReports', () => {
   });
 
   describe('monthlyFlow', () => {
-    it('agrega os últimos 6 meses até o período, incluindo meses vazios', () => {
+    it('agrega todos os meses do período, incluindo meses vazios', () => {
       const report = new GenerateReports().execute({
         transactions: [],
         allTransactions: [
@@ -122,15 +122,54 @@ describe('GenerateReports', () => {
           transaction(-200, 'Mercado', '2023-12-10', 'DEBIT', 'groceries'),
           transaction(500, 'Salário', '2024-01-05', 'CREDIT', 'salary'),
           transaction(-100, 'Mercado', '2024-01-10', 'DEBIT', 'groceries'),
+          transaction(700, 'Freela', '2024-02-10', 'CREDIT', 'freelance'),
+          transaction(-50, 'Mercado', '2024-02-12', 'DEBIT', 'groceries'),
         ],
-        period: { from: '2024-01-01', to: '2024-01-31' },
+        period: { from: '2023-12-01', to: '2024-03-31' },
       });
 
       expect(report.charts.monthlyFlow).toEqual({
-        labels: ['2023-08', '2023-09', '2023-10', '2023-11', '2023-12', '2024-01'],
-        incomes: [0, 0, 0, 0, 1000, 500],
-        expenses: [0, 0, 0, 0, 200, 100],
-        balances: [0, 0, 0, 0, 800, 400],
+        labels: ['2023-12', '2024-01', '2024-02', '2024-03'],
+        incomes: [1000, 500, 700, 0],
+        expenses: [200, 100, 50, 0],
+        balances: [800, 400, 650, 0],
+      });
+    });
+
+    it('não limita a evolução a seis meses', () => {
+      const report = new GenerateReports().execute({
+        transactions: [],
+        allTransactions: [
+          transaction(100, 'Salário', '2023-08-05', 'CREDIT', 'salary'),
+          transaction(200, 'Salário', '2024-03-05', 'CREDIT', 'salary'),
+        ],
+        period: { from: '2023-08-01', to: '2024-03-31' },
+      });
+      const monthly = report.charts.monthlyFlow;
+
+      expect(monthly.labels).toHaveLength(8);
+      expect(monthly.labels[0]).toBe('2023-08');
+      expect(monthly.labels.at(-1)).toBe('2024-03');
+      expect(monthly.incomes[0]).toBe(100);
+      expect(monthly.incomes.at(-1)).toBe(200);
+    });
+
+    it('ignora transações fora do período selecionado', () => {
+      const report = new GenerateReports().execute({
+        transactions: [],
+        allTransactions: [
+          transaction(999, 'Fora', '2024-01-31', 'CREDIT', 'salary'),
+          transaction(100, 'Dentro', '2024-02-01', 'CREDIT', 'salary'),
+          transaction(888, 'Fora', '2024-02-29', 'CREDIT', 'salary'),
+        ],
+        period: { from: '2024-02-01', to: '2024-02-15' },
+      });
+
+      expect(report.charts.monthlyFlow).toEqual({
+        labels: ['2024-02'],
+        incomes: [100],
+        expenses: [0],
+        balances: [100],
       });
     });
 
