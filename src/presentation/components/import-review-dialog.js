@@ -28,7 +28,7 @@ export class ImportReviewDialog {
    *     ledger: HTMLElement,
    *     warnings: HTMLElement,
    *     accountSelect: HTMLSelectElement,
-+   *     accountNote: HTMLElement,
+   *     accountNote: HTMLElement,
    *     accountDecision: HTMLElement,
    *     registerYes: HTMLInputElement,
    *     registerNo: HTMLInputElement,

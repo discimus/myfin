@@ -223,7 +223,7 @@ export class ChartBuilder {
    * }} input
    * @returns {Promise<import('chart.js').Chart>}
    */
-  async renderDoughnut(canvas, { labels, values, counts = [], label, currency }) {
+  async renderDoughnut(canvas, { labels, values, counts = [], label, currency, onClick = null }) {
     const Chart = await this.#loadChart();
 
     this.destroy(canvas);
@@ -250,6 +250,16 @@ export class ChartBuilder {
         maintainAspectRatio: false,
         cutout: '62%',
         animation: prefersReducedMotion() ? false : { duration: 350 },
+        onClick: (_event, elements) => {
+          if (onClick && elements.length > 0) {
+            onClick(elements[0].index);
+          }
+        },
+        onHover: (event, elements) => {
+          if (event.native?.target) {
+            event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          }
+        },
         plugins: {
           legend: {
             position: 'bottom',
@@ -423,7 +433,10 @@ export class ChartBuilder {
    * }} input
    * @returns {Promise<import('chart.js').Chart>}
    */
-  async renderMonthlyFlow(canvas, { labels, incomes, expenses, balances, currency }) {
+  async renderMonthlyFlow(
+    canvas,
+    { labels, incomes, expenses, balances, currency, onClick = null },
+  ) {
     const Chart = await this.#loadChart();
 
     this.destroy(canvas);
@@ -472,6 +485,16 @@ export class ChartBuilder {
         maintainAspectRatio: false,
         animation: prefersReducedMotion() ? false : { duration: 350 },
         interaction: { mode: 'index', intersect: false },
+        onClick: (_event, elements) => {
+          if (onClick && elements.length > 0) {
+            onClick(elements[0].index);
+          }
+        },
+        onHover: (event, elements) => {
+          if (event.native?.target) {
+            event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          }
+        },
         scales: {
           x: {
             grid: { display: false },
@@ -515,6 +538,87 @@ export class ChartBuilder {
                   currency,
                   this.#locale,
                 )}`,
+            },
+          },
+        },
+      },
+    });
+
+    this.#charts.set(canvas, chart);
+
+    return chart;
+  }
+
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{
+   *   labels: string[],
+   *   balances: number[],
+   *   granularity: 'day'|'month',
+   *   currency: string
+   * }} input
+   * @returns {Promise<import('chart.js').Chart>}
+   */
+  async renderBalanceEvolution(canvas, { labels, balances, granularity, currency }) {
+    const Chart = await this.#loadChart();
+
+    this.destroy(canvas);
+
+    const color = this.#theme.palette[5] ?? this.#theme.income;
+    const chart = new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: 'Saldo',
+            data: balances,
+            borderColor: color,
+            backgroundColor: hexToRgba(color, 0.12),
+            borderWidth: 2,
+            pointRadius: labels.length > 60 ? 0 : 2,
+            pointHoverRadius: 4,
+            tension: 0.25,
+            fill: true,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: prefersReducedMotion() ? false : { duration: 350 },
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              color: this.#theme.text,
+              maxRotation: 0,
+              autoSkipPadding: 12,
+              callback: (_value, index) =>
+                granularity === 'month'
+                  ? formatMonth(labels[index], this.#locale)
+                  : formatDayMonth(labels[index], this.#locale),
+            },
+          },
+          y: {
+            grid: { color: hexToRgba(this.#theme.grid, 0.28) },
+            border: { display: false },
+            ticks: {
+              color: this.#theme.text,
+              callback: (value) => formatCompactCurrency(Number(value), currency, this.#locale),
+            },
+          },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            ...this.#tooltipTheme(),
+            displayColors: false,
+            callbacks: {
+              title: (items) => formatDate(labels[items[0]?.dataIndex], this.#locale),
+              label: (context) =>
+                `Saldo: ${formatCurrency(context.parsed.y, currency, this.#locale)}`,
             },
           },
         },

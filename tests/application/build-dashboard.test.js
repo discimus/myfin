@@ -73,6 +73,17 @@ describe('BuildDashboard', () => {
     expect(dashboard.insights.find((insight) => insight.id === 'expense-change').tone).toBe(
       'positive',
     );
+    expect(dashboard.comparison).toMatchObject({
+      hasPrevious: true,
+      totals: {
+        currentExpenses: 200,
+        previousExpenses: 250,
+        expenseDelta: -50,
+      },
+    });
+    expect(dashboard.comparison.changes).toContainEqual(
+      expect.objectContaining({ categoryId: 'groceries', delta: -50 }),
+    );
   });
 
   it('não calcula comparação quando compare é falso', () => {
@@ -83,6 +94,7 @@ describe('BuildDashboard', () => {
 
     expect(dashboard.previousSummary).toBeNull();
     expect(dashboard.previousTransactions).toEqual([]);
+    expect(dashboard.comparison.hasPrevious).toBe(false);
   });
 
   it('rejeita período inválido ou lista inválida', () => {

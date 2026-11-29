@@ -28,6 +28,32 @@ test.describe('MyFin', () => {
     await expect(page.locator('#sankey-description')).toContainText('Entradas de');
   });
 
+  test('mostra evolução do saldo e filtra transações a partir das mudanças do período', async ({
+    page,
+  }) => {
+    await importDemo(page);
+
+    await expect(page.locator('#balance-evolution-chart')).toBeVisible();
+    await expect(page.locator('#balance-evolution-description')).toContainText('Evolução do saldo');
+    await expect(page.locator('#comparison-section')).toBeVisible();
+
+    const monthlyBox = await page.locator('#monthly-chart').boundingBox();
+    await page.locator('#monthly-chart').click({
+      position: { x: monthlyBox.width / 2, y: monthlyBox.height / 2 },
+    });
+    await expect(page.locator('#period-select')).toHaveValue('custom');
+
+    const firstChange = page.locator('.comparison-item').first();
+    const category = await firstChange.locator('.comparison-item__label').textContent();
+    await firstChange.click();
+
+    await expect(page.getByRole('tab', { name: 'Transações' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.locator('#active-filters')).toContainText(category ?? '');
+  });
+
   test('reclassifica uma despesa e confirma no snackbar', async ({ page }) => {
     await importDemo(page);
 

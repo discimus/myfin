@@ -5,13 +5,16 @@ import {
   calculateBalanceAt,
   reconcileLedgerBalance,
 } from '../../core/domain/balance-snapshot.js';
+import { buildBalanceSeries, combineBalanceSeries } from '../../core/domain/balance-series.js';
 import { normalizeText } from '../../core/domain/category.js';
 import { recordMerchantCategory } from '../../core/domain/merchant-memory.js';
 import { Transaction } from '../../core/domain/transaction.js';
 import { toIsoDate } from '../../core/utils/date.js';
+import { endOfMonth } from '../../core/utils/period.js';
 import { formatInteger } from '../../core/utils/number.js';
 import { AccountDialog } from '../components/account-dialog.js';
 import { AccountsPanel } from '../components/accounts-panel.js';
+import { ComparisonPanel } from '../components/comparison-panel.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { createOption } from '../dom.js';
 import { FileInput } from '../components/file-input.js';
@@ -50,6 +53,7 @@ export class MainView {
   #tabs;
   #dashboardPresenter;
   #transactionsPanel;
+  #comparisonPanel;
   #accountsPanel;
   #accountDialog;
   #confirmDialog;
@@ -168,6 +172,12 @@ export class MainView {
       note: this.#elements.budgetNote,
       onBudgetChange: (categoryId, value) => this.#handleBudgetChange(categoryId, value),
     });
+    this.#comparisonPanel = new ComparisonPanel({
+      section: this.#elements.comparisonSection,
+      summary: this.#elements.comparisonSummary,
+      list: this.#elements.comparisonList,
+      onAction: (categoryId) => this.#handleComparisonAction(categoryId),
+    });
     this.#accountsPanel = new AccountsPanel({
       elements: this.#elements.accounts,
       onAction: (action, accountId) => this.#handleAccountAction(action, accountId),
@@ -207,6 +217,7 @@ export class MainView {
       chartBuilder: this.#chartBuilder,
       snackbar: this.#snackbar,
       onAnnounce: (message) => this.#announce(message),
+      onChartAction: (action) => this.#handleChartAction(action),
     });
 
     this.#elements.demoButton.addEventListener('click', this.#handleDemo);
@@ -328,6 +339,13 @@ export class MainView {
       totalInvested: this.#get('#total-invested'),
       investmentCount: this.#get('#investment-count'),
       investmentDelta: this.#get('#investment-delta'),
+      balanceEvolutionTitle: this.#get('#balance-evolution-title'),
+      balanceEvolutionCanvas: this.#get('#balance-evolution-chart'),
+      balanceEvolutionDescription: this.#get('#balance-evolution-description'),
+      balanceEvolutionEmpty: this.#get('#balance-evolution-empty'),
+      comparisonSection: this.#get('#comparison-section'),
+      comparisonSummary: this.#get('#comparison-summary'),
+      comparisonList: this.#get('#comparison-list'),
       flowCanvas: this.#get('#flow-chart'),
       flowDescription: this.#get('#flow-description'),
       flowEmpty: this.#get('#flow-empty'),
@@ -1395,6 +1413,7 @@ export class MainView {
     }
 
     const dashboard = this.#dashboard;
+    dashboard.balanceEvolution = this.#buildBalanceEvolution(period);
     this.#elements.accountInfo.textContent = this.#account.displayLabel;
     const showBalance = this.#selectedAccountId !== 'all';
     this.#transactionsPanel.setData({
@@ -1405,6 +1424,7 @@ export class MainView {
       showBalance,
       showAccount: this.#selectedAccountId === 'all' && this.#accounts.length > 1,
     });
+    this.#comparisonPanel.setData({ comparison: dashboard.comparison });
     this.#overviewInsights.setData({
       insights: dashboard.insights,
       recurring: [],
@@ -1423,6 +1443,66 @@ export class MainView {
     });
     void this.#dashboardPresenter.render(dashboard);
   }
+
+  /**
+   * @param {{ from: string, to: string }} period
+   * @returns {{ labels: string[], balances: number[], granularity: 'day'|'month' }}
+   */
+  #buildBalanceEvolution(period) {
+    if (this.#selectedAccountId !== 'all') {
+      return buildBalanceSeries({
+        snapshots: this.#snapshots.filter(
+          (snapshot) => snapshot.accountId === this.#selectedAccountId,
+        ),
+        transactions: this.#rawTransactions,
+        period,
+      });
+    }
+
+    if (this.#accounts.length === 0) {
+      return buildBalanceSeries({
+        snapshots: [],
+        transactions: this.#rawTransactions,
+        period,
+      });
+    }
+
+    return combineBalanceSeries(
+      this.#accounts.map((account) =>
+        buildBalanceSeries({
+          snapshots: this.#snapshots.filter((snapshot) => snapshot.accountId === account.id),
+          transactions: this.#buildTimeline(account.id),
+          period,
+        }),
+      ),
+    );
+  }
+
+  #handleComparisonAction = (categoryId) => {
+    if (!categoryId) {
+      return;
+    }
+
+    this.#tabs.setActive('transactions');
+    this.#transactionsPanel.setCategoryFilter(categoryId);
+  };
+
+  #handleChartAction = (action) => {
+    if (!action) {
+      return;
+    }
+
+    if (action.type === 'category' && action.categoryId && action.categoryId !== 'other') {
+      this.#handleComparisonAction(action.categoryId);
+      return;
+    }
+
+    if (action.type === 'month' && /^\d{4}-\d{2}$/.test(action.month ?? '')) {
+      const from = `${action.month}-01`;
+      const to = endOfMonth(from);
+      this.#periodSelector.setRange({ from, to });
+    }
+  };
 
   #handleInsightAction = (action) => {
     if (action?.type !== 'filter') {
@@ -1764,6 +1844,7 @@ export class MainView {
     this.#tabs.destroy();
     this.#transactionsPanel.destroy();
     this.#budgetPanel.destroy();
+    this.#comparisonPanel.destroy();
     this.#accountsPanel.destroy();
     this.#transactionDialog.destroy();
     this.#importReview.destroy();

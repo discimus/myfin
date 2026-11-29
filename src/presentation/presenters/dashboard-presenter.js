@@ -12,8 +12,10 @@ export class DashboardPresenter {
   #charts;
   #snackbar;
   #onAnnounce;
+  #onChartAction;
   #dashboard = null;
   #distributionMode = 'expenses';
+  #distributionSeries = null;
 
   /**
    * @param {{
@@ -42,19 +44,24 @@ export class DashboardPresenter {
    *     sankeyCanvas: HTMLCanvasElement,
    *     sankeyDescription: HTMLElement,
    *     sankeyEmpty: HTMLElement,
+   *     balanceEvolutionCanvas: HTMLCanvasElement,
+   *     balanceEvolutionDescription: HTMLElement,
+   *     balanceEvolutionEmpty: HTMLElement,
    *     monthlyCanvas: HTMLCanvasElement,
    *     monthlyDescription: HTMLElement,
    *     monthlyEmpty: HTMLElement
    *   },
    *   chartBuilder: import('../../infrastructure/charting/chart-builder.js').ChartBuilder,
    *   snackbar: import('../components/snackbar.js').Snackbar,
-   *   onAnnounce?: (message: string) => void
+   *   onAnnounce?: (message: string) => void,
+   *   onChartAction?: (action: { type: 'category'|'month', categoryId?: string, month?: string }) => void
    * }} options
    */
-  constructor({ elements, chartBuilder, snackbar, onAnnounce }) {
+  constructor({ elements, chartBuilder, snackbar, onAnnounce, onChartAction }) {
     this.#elements = elements;
     this.#snackbar = snackbar;
     this.#onAnnounce = onAnnounce;
+    this.#onChartAction = onChartAction;
     this.#charts = {
       flow: new Chart({
         builder: chartBuilder,
@@ -69,6 +76,7 @@ export class DashboardPresenter {
         descriptionElement: elements.distributionDescription,
         emptyElement: elements.distributionEmpty,
         kind: 'doughnut',
+        onSelect: (index) => this.#handleDistributionChartSelect(index),
       }),
       sankey: new Chart({
         builder: chartBuilder,
@@ -77,12 +85,20 @@ export class DashboardPresenter {
         emptyElement: elements.sankeyEmpty,
         kind: 'sankey',
       }),
+      balanceEvolution: new Chart({
+        builder: chartBuilder,
+        canvas: elements.balanceEvolutionCanvas,
+        descriptionElement: elements.balanceEvolutionDescription,
+        emptyElement: elements.balanceEvolutionEmpty,
+        kind: 'balance',
+      }),
       monthly: new Chart({
         builder: chartBuilder,
         canvas: elements.monthlyCanvas,
         descriptionElement: elements.monthlyDescription,
         emptyElement: elements.monthlyEmpty,
         kind: 'monthly',
+        onSelect: (index) => this.#handleMonthlyChartSelect(index),
       }),
     };
 
@@ -121,6 +137,7 @@ export class DashboardPresenter {
   reset() {
     this.#dashboard = null;
     this.#distributionMode = 'expenses';
+    this.#distributionSeries = null;
     this.#syncDistributionButtons();
 
     for (const chart of Object.values(this.#charts)) {
@@ -268,12 +285,14 @@ export class DashboardPresenter {
     this.#charts.flow.setCurrency(dashboard.currency);
     this.#charts.distribution.setCurrency(dashboard.currency);
     this.#charts.sankey.setCurrency(dashboard.currency);
+    this.#charts.balanceEvolution.setCurrency(dashboard.currency);
     this.#charts.monthly.setCurrency(dashboard.currency);
 
     const outcomes = await Promise.allSettled([
       this.#renderFlowChart(dashboard),
       this.#renderDistributionChart(dashboard),
       this.#renderSankeyChart(dashboard),
+      this.#renderBalanceEvolutionChart(dashboard),
       this.#renderMonthlyChart(dashboard),
     ]);
 
@@ -308,6 +327,7 @@ export class DashboardPresenter {
       ? dashboard.reports.charts.incomeByCategory
       : dashboard.reports.charts.expensesByCategory;
 
+    this.#distributionSeries = series;
     this.#charts.distribution.setEmptyMessage(
       isIncome
         ? 'Nenhuma receita encontrada no período.'
@@ -328,12 +348,38 @@ export class DashboardPresenter {
     return this.#charts.sankey.render(sankey);
   }
 
+  #renderBalanceEvolutionChart(dashboard) {
+    const series = dashboard.balanceEvolution;
+
+    this.#charts.balanceEvolution.setEmptyMessage('Sem saldo ou movimentação para exibir.');
+
+    return this.#charts.balanceEvolution.render(
+      series ?? { labels: [], balances: [], granularity: 'day' },
+    );
+  }
+
   #renderMonthlyChart(dashboard) {
     const monthly = dashboard.reports.charts.monthlyFlow;
 
     this.#charts.monthly.setEmptyMessage('Sem histórico mensal suficiente.');
 
     return this.#charts.monthly.render(monthly);
+  }
+
+  #handleDistributionChartSelect(index) {
+    const categoryId = this.#distributionSeries?.ids?.[index];
+
+    if (categoryId && categoryId !== 'other') {
+      this.#onChartAction?.({ type: 'category', categoryId });
+    }
+  }
+
+  #handleMonthlyChartSelect(index) {
+    const month = this.#dashboard?.reports?.charts?.monthlyFlow?.labels?.[index];
+
+    if (month) {
+      this.#onChartAction?.({ type: 'month', month });
+    }
   }
 
   #handleDistributionClick = async (event) => {

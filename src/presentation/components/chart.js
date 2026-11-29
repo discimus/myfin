@@ -11,6 +11,7 @@ export class Chart {
   #emptyElement;
   #kind;
   #currency;
+  #onSelect;
 
   /**
    * @param {{
@@ -18,8 +19,9 @@ export class Chart {
    *   canvas: HTMLCanvasElement,
    *   descriptionElement: HTMLElement|null,
    *   emptyElement: HTMLElement|null,
-   *   kind: 'flow'|'doughnut'|'sankey'|'monthly',
-   *   currency?: string
+   *   kind: 'flow'|'doughnut'|'sankey'|'monthly'|'balance',
+   *   currency?: string,
+   *   onSelect?: (index: number) => void
    * }} options
    */
   constructor({
@@ -29,6 +31,7 @@ export class Chart {
     emptyElement = null,
     kind,
     currency = 'BRL',
+    onSelect = null,
   }) {
     if (!(canvas instanceof HTMLCanvasElement)) {
       throw new Error('O canvas do gráfico é obrigatório.');
@@ -40,6 +43,7 @@ export class Chart {
     this.#emptyElement = emptyElement;
     this.#kind = kind;
     this.#currency = currency;
+    this.#onSelect = onSelect;
   }
 
   /**
@@ -69,7 +73,8 @@ export class Chart {
    *   flows?: Array<{ from: string, to: string, flow: number }>,
    *   incomes?: number[],
    *   expenses?: number[],
-   *   balances?: number[]
+   *   balances?: number[],
+   *   granularity?: 'day'|'month'
    * }} series
    */
   async render(series) {
@@ -111,6 +116,18 @@ export class Chart {
         expenses: series.expenses ?? [],
         balances: series.balances ?? [],
         currency: this.#currency,
+        onClick: this.#onSelect ? (index) => this.#onSelect?.(index) : undefined,
+      });
+
+      return;
+    }
+
+    if (this.#kind === 'balance') {
+      await this.#builder.renderBalanceEvolution(this.#canvas, {
+        labels: series.labels ?? [],
+        balances: series.balances ?? [],
+        granularity: series.granularity ?? 'day',
+        currency: this.#currency,
       });
 
       return;
@@ -123,6 +140,7 @@ export class Chart {
         counts: series.counts,
         label: series.label ?? 'Total',
         currency: this.#currency,
+        onClick: this.#onSelect ? (index) => this.#onSelect?.(index) : undefined,
       });
 
       return;
@@ -142,7 +160,8 @@ export class Chart {
    *   flows?: Array<{ flow: number }>,
    *   incomes?: number[],
    *   expenses?: number[],
-   *   balances?: number[]
+   *   balances?: number[],
+   *   labels?: string[]
    * }} series
    * @returns {boolean}
    */
@@ -157,6 +176,10 @@ export class Chart {
         series.expenses?.some((value) => value !== 0) ||
         series.balances?.some((value) => value !== 0),
       );
+    }
+
+    if (this.#kind === 'balance') {
+      return Boolean(series.labels?.length);
     }
 
     if (this.#kind === 'doughnut') {
@@ -176,7 +199,8 @@ export class Chart {
    *   flows?: Array<{ from: string, to: string, flow: number }>,
    *   incomes?: number[],
    *   expenses?: number[],
-   *   balances?: number[]
+   *   balances?: number[],
+   *   granularity?: 'day'|'month'
    * }} series
    */
   #setAccessibleDescription(series) {
@@ -184,6 +208,8 @@ export class Chart {
 
     if (this.#kind === 'monthly') {
       description = this.#monthlyDescription(series);
+    } else if (this.#kind === 'balance') {
+      description = this.#balanceDescription(series);
     } else if (this.#kind === 'sankey') {
       description = this.#sankeyDescription(series);
     } else if (this.#kind === 'doughnut') {
@@ -250,6 +276,39 @@ export class Chart {
       this.#currency,
     )}, despesas de ${formatCurrency(expenses, this.#currency)} e saldo de ${formatCurrency(
       balance,
+      this.#currency,
+    )}.`;
+  }
+
+  /**
+   * @param {{
+   *   labels?: string[],
+   *   balances?: number[],
+   *   granularity?: 'day'|'month'
+   * }} series
+   * @returns {string}
+   */
+  #balanceDescription(series) {
+    const labels = series.labels ?? [];
+    const balances = series.balances ?? [];
+
+    if (labels.length === 0 || balances.length === 0) {
+      return 'Sem dados para exibir.';
+    }
+
+    const first = balances[0];
+    const last = balances[balances.length - 1];
+    const minimum = Math.min(...balances);
+    const maximum = Math.max(...balances);
+    const unit = series.granularity === 'month' ? 'mês' : 'dia';
+
+    return `Evolução do saldo em ${labels.length} ${
+      unit === 'mês' ? 'meses' : 'dias'
+    }. Saldo inicial de ${formatCurrency(first, this.#currency)}, final de ${formatCurrency(
+      last,
+      this.#currency,
+    )}. Mínimo de ${formatCurrency(minimum, this.#currency)} e máximo de ${formatCurrency(
+      maximum,
       this.#currency,
     )}.`;
   }

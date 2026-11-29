@@ -183,6 +183,33 @@ export class PeriodSelector {
   /**
    * @returns {{ id: string, from: string, to: string, label: string, compare: boolean }|null}
    */
+  /**
+   * Seleciona um intervalo específico, usado por drill-down de gráficos.
+   *
+   * @param {{ from: string, to: string }} range
+   */
+  setRange({ from, to }) {
+    if (!from || !to || from > to) {
+      return;
+    }
+
+    const period = {
+      id: 'custom',
+      from,
+      to,
+      label: periodLabel(from, to),
+      compare: true,
+      previous: previousRange({ from, to }),
+    };
+
+    this.#current = period;
+    this.#select.value = 'custom';
+    this.#customPanel.hidden = false;
+    this.#fromInput.value = from;
+    this.#toInput.value = to;
+    this.#onChange(period);
+  }
+
   getPeriod() {
     return this.#current;
   }

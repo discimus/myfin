@@ -439,6 +439,21 @@
             </div>
           </section>
 
+          <section
+            id="comparison-section"
+            class="comparison-section"
+            aria-labelledby="comparison-title"
+            hidden
+          >
+            <div class="section-heading">
+              <div>
+                <h2 id="comparison-title">Mudanças no período</h2>
+                <p id="comparison-summary" class="section-heading__hint"></p>
+              </div>
+            </div>
+            <div id="comparison-list" class="comparison-list"></div>
+          </section>
+
           <section aria-labelledby="charts-title">
             <div class="section-heading">
               <h2 id="charts-title">Gráficos</h2>
@@ -448,6 +463,32 @@
             </div>
 
             <div class="charts-grid">
+              <article class="md-card md-card--elevated chart-card chart-card--wide">
+                <div class="chart-card__header">
+                  <div>
+                    <h3 id="balance-evolution-title" class="chart-card__title">
+                      Evolução do saldo
+                    </h3>
+                    <p class="chart-card__subtitle">
+                      Saldo ao final de cada dia ou mês, considerando snapshots e transações.
+                    </p>
+                  </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                  <canvas
+                    id="balance-evolution-chart"
+                    role="img"
+                    aria-labelledby="balance-evolution-title"
+                    aria-describedby="balance-evolution-description"
+                  >
+                    Gráfico de linha com a evolução do saldo da conta.
+                  </canvas>
+                  <p id="balance-evolution-empty" class="chart-empty" hidden>
+                    Sem saldo ou movimentação para exibir.
+                  </p>
+                </div>
+                <p id="balance-evolution-description" class="visually-hidden"></p>
+              </article>
               <article class="md-card md-card--elevated chart-card">
                 <div class="chart-card__header">
                   <div>
@@ -475,7 +516,9 @@
                 <div class="chart-card__header">
                   <div>
                     <h3 id="distribution-title" class="chart-card__title">Distribuição</h3>
-                    <p class="chart-card__subtitle">Participação de cada categoria.</p>
+                    <p class="chart-card__subtitle">
+                      Participação de cada categoria. Clique em uma fatia para filtrar.
+                    </p>
                   </div>
                   <div class="md-segmented" role="group" aria-label="Mostrar distribuição de">
                     <button
@@ -533,7 +576,8 @@
                   <div>
                     <h3 id="monthly-title" class="chart-card__title">Evolução mensal</h3>
                     <p class="chart-card__subtitle">
-                      Receitas, despesas e saldo em todos os meses do período.
+                      Receitas, despesas e saldo em todos os meses do período. Clique em um mês para
+                      abrir.
                     </p>
                   </div>
                 </div>

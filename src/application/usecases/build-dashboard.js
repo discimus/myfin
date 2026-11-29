@@ -4,6 +4,7 @@ import { isWithinRange, previousRange } from '../../core/utils/period.js';
 import { DetectRecurring } from './detect-recurring.js';
 import { GenerateInsights } from './generate-insights.js';
 import { GenerateReports } from './generate-reports.js';
+import { ComparePeriods } from './compare-periods.js';
 
 /**
  * Orquestra o período selecionado, comparação, gráficos, recorrências e
@@ -22,10 +23,12 @@ export class BuildDashboard {
     generateReports = new GenerateReports(),
     detectRecurring = new DetectRecurring(),
     generateInsights = new GenerateInsights(),
+    comparePeriods = new ComparePeriods(),
   } = {}) {
     this.generateReports = generateReports;
     this.detectRecurring = detectRecurring;
     this.generateInsights = generateInsights;
+    this.comparePeriods = comparePeriods;
   }
 
   /**
@@ -77,6 +80,11 @@ export class BuildDashboard {
       recurring,
       period,
     });
+    const comparison = this.comparePeriods.execute({
+      currentTransactions,
+      previousTransactions,
+      currency,
+    });
 
     return {
       period: {
@@ -91,6 +99,7 @@ export class BuildDashboard {
       reports,
       recurring,
       insights,
+      comparison,
       currency,
     };
   }
