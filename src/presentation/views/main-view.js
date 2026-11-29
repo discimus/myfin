@@ -112,6 +112,13 @@ export class MainView {
         emptyElement: this.#elements.distributionEmpty,
         kind: 'doughnut',
       }),
+      sankey: new Chart({
+        builder: this.#chartBuilder,
+        canvas: this.#elements.sankeyCanvas,
+        descriptionElement: this.#elements.sankeyDescription,
+        emptyElement: this.#elements.sankeyEmpty,
+        kind: 'sankey',
+      }),
     };
 
     this.#periodSelector = new PeriodSelector({
@@ -285,6 +292,9 @@ export class MainView {
       distributionDescription: this.#get('#distribution-description'),
       distributionEmpty: this.#get('#distribution-empty'),
       distributionButtons: Array.from(this.#root.querySelectorAll('[data-distribution]')),
+      sankeyCanvas: this.#get('#sankey-chart'),
+      sankeyDescription: this.#get('#sankey-description'),
+      sankeyEmpty: this.#get('#sankey-empty'),
       overviewInsightsList: this.#get('#overview-insights'),
       overviewInsightsEmpty: this.#get('#overview-insights-empty'),
       overviewSeeInsights: this.#get('#overview-see-insights'),
@@ -630,11 +640,13 @@ export class MainView {
   async #renderCharts(dashboard) {
     this.#charts.flow.setCurrency(dashboard.currency);
     this.#charts.distribution.setCurrency(dashboard.currency);
+    this.#charts.sankey.setCurrency(dashboard.currency);
     this.#syncDistributionButtons();
 
     const outcomes = await Promise.allSettled([
       this.#renderFlowChart(dashboard),
       this.#renderDistributionChart(dashboard),
+      this.#renderSankeyChart(dashboard),
     ]);
 
     if (outcomes.some((outcome) => outcome.status === 'rejected')) {
@@ -678,6 +690,14 @@ export class MainView {
       ...series,
       label: isIncome ? 'Receitas' : 'Despesas',
     });
+  }
+
+  #renderSankeyChart(dashboard) {
+    const sankey = dashboard.reports.charts.sankey;
+
+    this.#charts.sankey.setEmptyMessage('Nenhuma entrada ou despesa encontrada no período.');
+
+    return this.#charts.sankey.render(sankey);
   }
 
   #handleDistributionClick = async (event) => {
@@ -844,6 +864,7 @@ export class MainView {
     this.#syncDistributionButtons();
     this.#charts.flow.destroy();
     this.#charts.distribution.destroy();
+    this.#charts.sankey.destroy();
     this.#elements.results.hidden = true;
     this.#elements.tip.hidden = false;
     this.#tabs.setActive('overview');

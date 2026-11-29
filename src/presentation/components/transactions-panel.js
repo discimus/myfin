@@ -288,6 +288,7 @@ export class TransactionsPanel {
       this.#elements.type.value = 'all';
     }
 
+    this.#page = 1;
     this.render();
   };
 

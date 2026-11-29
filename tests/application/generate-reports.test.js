@@ -85,6 +85,7 @@ describe('GenerateReports', () => {
 
   it('rejeita listas inválidas e limite de fatias inválido', () => {
     expect(() => new GenerateReports({ maxPieSlices: 0 })).toThrow(ValidationError);
+    expect(() => new GenerateReports({ maxSankeyNodes: 0 })).toThrow(ValidationError);
     expect(() => new GenerateReports().execute({ transactions: null })).toThrow(ValidationError);
   });
 
@@ -92,12 +93,127 @@ describe('GenerateReports', () => {
     const report = new GenerateReports().execute({ transactions: [] });
 
     expect(report.charts.expensesByCategory.labels).toEqual([]);
+    expect(report.charts.sankey).toEqual({
+      nodes: [],
+      flows: [],
+      totals: { income: 0, expenses: 0, refunds: 0, savings: 0 },
+    });
     expect(report.charts.flowByDay).toEqual({
       labels: [],
       incomes: [],
       expenses: [],
       incomeCounts: [],
       expenseCounts: [],
+    });
+  });
+
+  describe('sankey', () => {
+    const sumFlows = (flows, direction) =>
+      flows
+        .filter((flow) => flow[direction] === 'total')
+        .reduce((accumulator, flow) => accumulator + flow.flow, 0);
+
+    it('conecta receitas ao total e distribui despesas e economia', () => {
+      const { sankey } = new GenerateReports().execute({ transactions }).charts;
+
+      expect(sankey.totals).toEqual({
+        income: 175,
+        expenses: 35,
+        refunds: 0,
+        savings: 140,
+      });
+      expect(sankey.flows).toEqual([
+        { from: 'in:salary', to: 'total', flow: 125 },
+        { from: 'in:freelance', to: 'total', flow: 50 },
+        { from: 'total', to: 'out:groceries', flow: 30 },
+        { from: 'total', to: 'out:health', flow: 5 },
+        { from: 'total', to: 'out:savings', flow: 140 },
+      ]);
+      expect(sumFlows(sankey.flows, 'to')).toBe(175);
+      expect(sumFlows(sankey.flows, 'from')).toBe(175);
+    });
+
+    it('usa os rótulos das categorias nos nós', () => {
+      const { sankey } = new GenerateReports().execute({ transactions }).charts;
+      const labels = Object.fromEntries(sankey.nodes.map((node) => [node.key, node.label]));
+
+      expect(labels['in:salary']).toBe('Salário');
+      expect(labels['in:freelance']).toBe('Freelance');
+      expect(labels['out:groceries']).toBe('Mercado');
+      expect(labels['out:savings']).toBe('Economia');
+      expect(labels.total).toBe('Total');
+    });
+
+    it('inclui estornos como fonte para manter o fluxo balanceado', () => {
+      const report = new GenerateReports().execute({
+        transactions: [
+          transaction(1000, 'Salário', '2024-01-02', 'CREDIT', 'salary'),
+          transaction(-100, 'Mercado', '2024-01-03', 'DEBIT', 'groceries'),
+          new Transaction({
+            amount: 30,
+            description: 'Estorno',
+            postedAt: '2024-01-04',
+            type: 'CREDIT',
+            categoryId: 'refund',
+            isRefund: true,
+          }),
+        ],
+      });
+      const { sankey } = report.charts;
+
+      expect(sankey.totals).toEqual({
+        income: 1000,
+        expenses: 100,
+        refunds: 30,
+        savings: 930,
+      });
+      expect(sankey.flows).toContainEqual({ from: 'in:refunds', to: 'total', flow: 30 });
+      expect(sumFlows(sankey.flows, 'to')).toBe(1030);
+      expect(sumFlows(sankey.flows, 'from')).toBe(1030);
+    });
+
+    it('abre uma fonte de saldo anterior quando as despesas superam as receitas', () => {
+      const report = new GenerateReports().execute({
+        transactions: [
+          transaction(1000, 'Salário', '2024-01-02', 'CREDIT', 'salary'),
+          transaction(-1500, 'Aluguel', '2024-01-03', 'DEBIT', 'housing'),
+        ],
+      });
+      const { sankey } = report.charts;
+
+      expect(sankey.totals.savings).toBe(-500);
+      expect(sankey.flows).toContainEqual({ from: 'in:deficit', to: 'total', flow: 500 });
+      expect(sankey.flows.some((flow) => flow.to === 'out:savings')).toBe(false);
+      expect(sumFlows(sankey.flows, 'to')).toBe(1500);
+      expect(sumFlows(sankey.flows, 'from')).toBe(1500);
+    });
+
+    it('leva toda a receita para economia quando não há despesas', () => {
+      const report = new GenerateReports().execute({
+        transactions: [transaction(800, 'Salário', '2024-01-02', 'CREDIT', 'salary')],
+      });
+
+      expect(report.charts.sankey.flows).toEqual([
+        { from: 'in:salary', to: 'total', flow: 800 },
+        { from: 'total', to: 'out:savings', flow: 800 },
+      ]);
+    });
+
+    it('mantém chaves distintas para "Outros" nos dois lados', () => {
+      const report = new GenerateReports({ maxSankeyNodes: 1 }).execute({
+        transactions: [
+          transaction(100, 'Salário', '2024-01-02', 'CREDIT', 'salary'),
+          transaction(50, 'Freela', '2024-01-03', 'CREDIT', 'freelance'),
+          transaction(-30, 'Mercado', '2024-01-04', 'DEBIT', 'groceries'),
+          transaction(-5, 'Farmácia', '2024-01-05', 'DEBIT', 'health'),
+        ],
+      });
+      const { sankey } = report.charts;
+      const keys = sankey.nodes.map((node) => node.key);
+
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(keys).toContain('in:other');
+      expect(keys).toContain('out:other');
     });
   });
 });

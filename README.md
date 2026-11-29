@@ -39,7 +39,8 @@ orçamento acontecem localmente.
 
 - JavaScript (ES Modules), HTML e CSS.
 - [Vite](https://vite.dev/) para desenvolvimento e build.
-- [Chart.js](https://www.chartjs.org/) para gráficos.
+- [Chart.js](https://www.chartjs.org/) para gráficos, com
+  [chartjs-chart-sankey](https://chartjs-chart-sankey.pages.dev/) para o fluxo do dinheiro.
 - [Luxon](https://moment.github.io/luxon/) para datas OFX.
 - [Jest](https://jestjs.io/) para testes de domínio, parser, casos de uso e utilitários.
 - ESLint e Prettier.

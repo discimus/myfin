@@ -5,8 +5,17 @@ import { getCategoryLabel } from '../../core/domain/category.js';
 /**
  * @typedef {Object} ChartSeries
  * @property {string[]} labels
+ * @property {string[]} ids
  * @property {number[]} values
  * @property {number[]} [counts]
+ */
+
+/**
+ * @typedef {Object} SankeyNode
+ * @property {string} key
+ * @property {string} label
+ * @property {0|1|2} column
+ * @property {'income'|'refund'|'deficit'|'total'|'expense'|'savings'} kind
  */
 
 /**
@@ -15,14 +24,19 @@ import { getCategoryLabel } from '../../core/domain/category.js';
  */
 export class GenerateReports {
   /**
-   * @param {{ maxPieSlices?: number }} [options]
+   * @param {{ maxPieSlices?: number, maxSankeyNodes?: number }} [options]
    */
-  constructor({ maxPieSlices = 8 } = {}) {
+  constructor({ maxPieSlices = 8, maxSankeyNodes = 6 } = {}) {
     if (!Number.isInteger(maxPieSlices) || maxPieSlices < 1) {
       throw new ValidationError('O limite de fatias do gráfico deve ser um inteiro positivo.');
     }
 
+    if (!Number.isInteger(maxSankeyNodes) || maxSankeyNodes < 1) {
+      throw new ValidationError('O limite de nós do Sankey deve ser um inteiro positivo.');
+    }
+
     this.maxPieSlices = maxPieSlices;
+    this.maxSankeyNodes = maxSankeyNodes;
   }
 
   /**
@@ -52,6 +66,7 @@ export class GenerateReports {
         flowByDay: this.#flowByDay(incomes, expenses),
         incomeByCategory: this.#categorySeries(incomes),
         expensesByCategory: this.#categorySeries(expenses, { absolute: true }),
+        sankey: this.#sankey(incomes, expenses, resolvedSummary),
       },
     };
   }
@@ -109,16 +124,17 @@ export class GenerateReports {
    * restante em "Outros".
    *
    * @param {import('../../core/domain/transaction.js').Transaction[]} transactions
-   * @param {{ absolute?: boolean }} [options]
+   * @param {{ absolute?: boolean, limit?: number }} [options]
    * @returns {ChartSeries}
    */
-  #categorySeries(transactions, { absolute = false } = {}) {
-    /** @type {Map<string, { label: string, value: number, count: number }>} */
+  #categorySeries(transactions, { absolute = false, limit = this.maxPieSlices } = {}) {
+    /** @type {Map<string, { id: string, label: string, value: number, count: number }>} */
     const groups = new Map();
 
     for (const transaction of transactions) {
       const key = transaction.categoryId ?? 'uncategorized';
       const current = groups.get(key) ?? {
+        id: key,
         label: getCategoryLabel(transaction.categoryId),
         value: 0,
         count: 0,
@@ -129,11 +145,12 @@ export class GenerateReports {
     }
 
     const sorted = [...groups.values()].sort((first, second) => second.value - first.value);
-    const visible = sorted.slice(0, this.maxPieSlices);
-    const remaining = sorted.slice(this.maxPieSlices);
+    const visible = sorted.slice(0, limit);
+    const remaining = sorted.slice(limit);
 
     if (remaining.length > 0) {
       visible.push({
+        id: 'other',
         label: 'Outros',
         value: remaining.reduce((accumulator, group) => accumulator + group.value, 0),
         count: remaining.reduce((accumulator, group) => accumulator + group.count, 0),
@@ -142,10 +159,119 @@ export class GenerateReports {
 
     return {
       labels: visible.map((group) => group.label),
+      ids: visible.map((group) => group.id),
       values: visible.map((group) => roundCurrency(group.value)),
       counts: visible.map((group) => group.count),
     };
   }
+
+  /**
+   * Monta o fluxo do período no formato de um Sankey:
+   * receitas → total → despesas + economia.
+   *
+   * Estornos entram como fonte e o saldo anterior cobre os meses em que as
+   * despesas superam as receitas, garantindo que entradas e saídas sempre
+   * fechem no mesmo valor.
+   *
+   * @param {import('../../core/domain/transaction.js').Transaction[]} incomes
+   * @param {import('../../core/domain/transaction.js').Transaction[]} expenses
+   * @param {FinancialSummary} summary
+   * @returns {{
+   *   nodes: SankeyNode[],
+   *   flows: Array<{ from: string, to: string, flow: number }>,
+   *   totals: { income: number, expenses: number, refunds: number, savings: number }
+   * }}
+   */
+  #sankey(incomes, expenses, summary) {
+    const HUB = { key: 'total', label: 'Total', column: 1, kind: 'total' };
+    const incomeSeries = this.#categorySeries(incomes, { limit: this.maxSankeyNodes });
+    const expenseSeries = this.#categorySeries(expenses, {
+      absolute: true,
+      limit: this.maxSankeyNodes,
+    });
+
+    /** @type {SankeyNode[]} */
+    const sources = incomeSeries.ids.map((id, index) => ({
+      key: `in:${id}`,
+      label: incomeSeries.labels[index],
+      column: 0,
+      kind: 'income',
+    }));
+
+    const refunds =
+      Number.isFinite(summary?.totalRefunds) && summary.totalRefunds > 0 ? summary.totalRefunds : 0;
+    const balance = Number.isFinite(summary?.balance) ? summary.balance : 0;
+
+    if (refunds > 0) {
+      sources.push({ key: 'in:refunds', label: 'Estornos', column: 0, kind: 'refund' });
+    }
+
+    if (balance < 0) {
+      sources.push({ key: 'in:deficit', label: 'Saldo anterior', column: 0, kind: 'deficit' });
+    }
+
+    /** @type {SankeyNode[]} */
+    const targets = expenseSeries.ids.map((id, index) => ({
+      key: `out:${id}`,
+      label: expenseSeries.labels[index],
+      column: 2,
+      kind: 'expense',
+    }));
+
+    if (balance > 0) {
+      targets.push({ key: 'out:savings', label: 'Economia', column: 2, kind: 'savings' });
+    }
+
+    const sourceValues = [...incomeSeries.values];
+
+    if (refunds > 0) {
+      sourceValues.push(roundCurrency(refunds));
+    }
+
+    if (balance < 0) {
+      sourceValues.push(roundCurrency(-balance));
+    }
+
+    const targetValues = [...expenseSeries.values];
+
+    if (balance > 0) {
+      targetValues.push(roundCurrency(balance));
+    }
+
+    const flows = [
+      ...sources.map((node, index) => ({
+        from: node.key,
+        to: HUB.key,
+        flow: sourceValues[index],
+      })),
+      ...targets.map((node, index) => ({
+        from: HUB.key,
+        to: node.key,
+        flow: targetValues[index],
+      })),
+    ].filter((flow) => flow.flow > 0);
+
+    const referenced = new Set(flows.flatMap((flow) => [flow.from, flow.to]));
+
+    return {
+      nodes: [HUB, ...sources, ...targets].filter((node) => referenced.has(node.key)),
+      flows,
+      totals: {
+        income: roundCurrency(sum(sourceValues.slice(0, incomeSeries.values.length))),
+        expenses: roundCurrency(sum(targetValues.slice(0, expenseSeries.values.length))),
+        refunds: roundCurrency(refunds),
+        savings: roundCurrency(balance),
+      },
+    };
+  }
+}
+
+/**
+ * @param {number[]} values
+ * @returns {number}
+ */
+function sum(values) {
+  return values.reduce((accumulator, value) => accumulator + value, 0);
 }
 
 /**

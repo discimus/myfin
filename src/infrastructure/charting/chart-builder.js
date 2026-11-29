@@ -1,4 +1,9 @@
-import { formatCompactCurrency, formatCurrency, formatInteger } from '../../core/utils/number.js';
+import {
+  formatCompactCurrency,
+  formatCurrency,
+  formatInteger,
+  formatPercent,
+} from '../../core/utils/number.js';
 import { formatDate, formatDayMonth } from '../../core/utils/date.js';
 import { hexToRgba } from '../../core/utils/color.js';
 import { DEFAULT_CHART_THEME } from './chart-palette.js';
@@ -10,6 +15,9 @@ import { DEFAULT_CHART_THEME } from './chart-palette.js';
 export class ChartBuilder {
   /** @type {Promise<typeof import('chart.js/auto')>|null} */
   #chartModulePromise = null;
+
+  /** @type {Promise<typeof import('chart.js/auto').Chart>|null} */
+  #sankeyModulePromise = null;
 
   /** @type {Map<HTMLCanvasElement, import('chart.js').Chart>} */
   #charts = new Map();
@@ -65,6 +73,27 @@ export class ChartBuilder {
     this.#applyDefaults(Chart);
 
     return Chart;
+  }
+
+  /**
+   * Carrega o plugin de Sankey apenas quando o primeiro fluxo é exibido.
+   * @returns {Promise<typeof import('chart.js/auto').Chart>}
+   */
+  async #loadSankey() {
+    if (!this.#sankeyModulePromise) {
+      this.#sankeyModulePromise = Promise.all([this.#loadChart(), import('chartjs-chart-sankey')])
+        .then(([Chart, module]) => {
+          Chart.register(module.SankeyController, module.Flow, module.NodeElement);
+
+          return Chart;
+        })
+        .catch((error) => {
+          this.#sankeyModulePromise = null;
+          throw error;
+        });
+    }
+
+    return this.#sankeyModulePromise;
   }
 
   /**
@@ -260,6 +289,122 @@ export class ChartBuilder {
     this.#charts.set(canvas, chart);
 
     return chart;
+  }
+
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{
+   *   nodes: Array<{
+   *     key: string,
+   *     label: string,
+   *     column: 0|1|2,
+   *     kind: 'income'|'refund'|'deficit'|'total'|'expense'|'savings'
+   *   }>,
+   *   flows: Array<{ from: string, to: string, flow: number }>,
+   *   currency: string
+   * }} input
+   * @returns {Promise<import('chart.js').Chart>}
+   */
+  async renderSankey(canvas, { nodes, flows, currency }) {
+    const Chart = await this.#loadSankey();
+
+    this.destroy(canvas);
+
+    const labels = Object.fromEntries(nodes.map((node) => [node.key, node.label]));
+    const column = Object.fromEntries(nodes.map((node) => [node.key, node.column]));
+    const colors = Object.fromEntries(
+      nodes.map((node) => [node.key, this.#sankeyColor(node.kind)]),
+    );
+    const inflow = flows
+      .filter((flow) => flow.to === 'total')
+      .reduce((accumulator, flow) => accumulator + flow.flow, 0);
+    const resolveFlowColor = (context, alpha) => {
+      const { from, to } = context.raw;
+      const color = colors[from === 'total' ? to : from] ?? this.#theme.text;
+
+      return hexToRgba(color, alpha);
+    };
+
+    const chart = new Chart(canvas, {
+      type: 'sankey',
+      data: {
+        datasets: [
+          {
+            data: flows,
+            labels,
+            column,
+            colorFrom: (context) => colors[context.raw.from] ?? this.#theme.income,
+            colorTo: (context) => colors[context.raw.to] ?? this.#theme.expense,
+            flowColor: (context) => resolveFlowColor(context, 0.55),
+            hoverFlowColor: (context) => resolveFlowColor(context, 0.75),
+            nodeWidth: 14,
+            nodePadding: 12,
+            nodeMinSize: 2,
+            nodeAlign: 'start',
+            size: 'max',
+            nodeLabels: {
+              color: this.#theme.text,
+              padding: 2,
+              font: { family: this.#theme.fontFamily, size: 11 },
+            },
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: prefersReducedMotion() ? false : { duration: 350 },
+        layout: { padding: { top: 8, bottom: 8, left: 8, right: 8 } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            ...this.#tooltipTheme(),
+            displayColors: false,
+            callbacks: {
+              title: (items) => {
+                const raw = items[0]?.raw;
+
+                if (!raw) {
+                  return '';
+                }
+
+                return `${labels[raw.from] ?? raw.from} → ${labels[raw.to] ?? raw.to}`;
+              },
+              label: (context) => formatCurrency(context.raw.flow, currency, this.#locale),
+              afterLabel: (context) =>
+                inflow > 0
+                  ? `${formatPercent(context.raw.flow / inflow, 1, this.#locale)} do total`
+                  : '',
+            },
+          },
+        },
+      },
+    });
+
+    this.#charts.set(canvas, chart);
+
+    return chart;
+  }
+
+  /**
+   * @param {'income'|'refund'|'deficit'|'total'|'expense'|'savings'} kind
+   * @returns {string}
+   */
+  #sankeyColor(kind) {
+    switch (kind) {
+      case 'income':
+        return this.#theme.income;
+      case 'refund':
+        return this.#theme.palette[6] ?? this.#theme.text;
+      case 'deficit':
+        return this.#theme.palette[2] ?? this.#theme.text;
+      case 'expense':
+        return this.#theme.expense;
+      case 'savings':
+        return this.#theme.palette[5] ?? this.#theme.income;
+      default:
+        return this.#theme.text;
+    }
   }
 
   #tooltipTheme() {

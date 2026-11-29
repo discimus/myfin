@@ -399,7 +399,9 @@
           <section aria-labelledby="charts-title">
             <div class="section-heading">
               <h2 id="charts-title">Gráficos</h2>
-              <p class="section-heading__hint">Valores em reais, por dia ou por categoria.</p>
+              <p class="section-heading__hint">
+                Valores em reais, por dia, por categoria ou em fluxo.
+              </p>
             </div>
 
             <div class="charts-grid">
@@ -481,6 +483,29 @@
                   </p>
                 </div>
                 <p id="distribution-description" class="visually-hidden"></p>
+              </article>
+
+              <article class="md-card md-card--elevated chart-card chart-card--wide">
+                <div class="chart-card__header">
+                  <div>
+                    <h3 id="sankey-title" class="chart-card__title">Fluxo do dinheiro</h3>
+                    <p class="chart-card__subtitle">De onde veio e para onde foi no período.</p>
+                  </div>
+                </div>
+                <div class="chart-canvas-wrapper chart-canvas-wrapper--tall">
+                  <canvas
+                    id="sankey-chart"
+                    role="img"
+                    aria-labelledby="sankey-title"
+                    aria-describedby="sankey-description"
+                  >
+                    Diagrama de fluxo com receitas, despesas e economia do período.
+                  </canvas>
+                  <p id="sankey-empty" class="chart-empty" hidden>
+                    Nenhuma entrada ou despesa encontrada no período.
+                  </p>
+                </div>
+                <p id="sankey-description" class="visually-hidden"></p>
               </article>
             </div>
           </section>

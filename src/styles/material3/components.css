@@ -906,6 +906,10 @@
   padding: 20px;
 }
 
+.chart-card--wide {
+  grid-column: 1 / -1;
+}
+
 .chart-card__header {
   display: flex;
   flex-wrap: wrap;
@@ -930,6 +934,10 @@
   position: relative;
   height: 320px;
   min-width: 0;
+}
+
+.chart-canvas-wrapper--tall {
+  height: 420px;
 }
 
 .chart-canvas-wrapper canvas {
@@ -1780,6 +1788,10 @@
 
   .chart-canvas-wrapper {
     height: 260px;
+  }
+
+  .chart-canvas-wrapper--tall {
+    height: 360px;
   }
 
   .table-scroll {
