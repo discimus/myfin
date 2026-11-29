@@ -65,6 +65,58 @@ describe('Transaction', () => {
       postedAt: '2024-01-01T00:00:00.000Z',
       type: 'DEP',
       id: null,
+      categoryId: null,
+      merchant: null,
+      isTransfer: false,
+      isRefund: false,
+      excluded: false,
     });
+  });
+
+  it('respeita transferências, estornos e exclusões no resumo', () => {
+    const transfer = new Transaction({
+      amount: -500,
+      description: 'Transferência para poupança',
+      postedAt: '2024-01-01',
+      type: 'TRANSFER',
+      categoryId: 'transfer',
+    });
+    const refund = new Transaction({
+      amount: 45.9,
+      description: 'Estorno mercado',
+      postedAt: '2024-01-02',
+      categoryId: 'refund',
+      isRefund: true,
+    });
+    const excluded = new Transaction({
+      amount: -20,
+      description: 'Ajuste interno',
+      postedAt: '2024-01-03',
+      excluded: true,
+    });
+
+    expect(transfer.isTransfer).toBe(true);
+    expect(transfer.excluded).toBe(true);
+    expect(transfer.countsAsExpense).toBe(false);
+    expect(refund.countsAsRefund).toBe(true);
+    expect(refund.countsAsIncome).toBe(false);
+    expect(excluded.countsAsExpense).toBe(false);
+  });
+
+  it('cria uma chave estável com FITID ou dados da transação', () => {
+    const withId = new Transaction({
+      amount: 10,
+      description: 'A',
+      postedAt: '2024-01-01',
+      id: 'abc',
+    });
+    const withoutId = new Transaction({
+      amount: 10,
+      description: 'A',
+      postedAt: '2024-01-01',
+    });
+
+    expect(withId.key).toBe('id:abc');
+    expect(withoutId.key).toBe('tx:2024-01-01:10.00:A');
   });
 });

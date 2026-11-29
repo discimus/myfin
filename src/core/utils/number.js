@@ -108,6 +108,24 @@ export function formatCompactCurrency(value, currency = 'BRL', locale = 'pt-BR')
 
 /**
  * @param {number} value
+ * @param {number} [digits]
+ * @param {string} [locale]
+ * @returns {string}
+ */
+export function formatPercent(value, digits = 0, locale = 'pt-BR') {
+  if (!Number.isFinite(value)) {
+    return '—';
+  }
+
+  return getFormatter(locale, {
+    style: 'percent',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
+}
+
+/**
+ * @param {number} value
  * @param {string} [locale]
  * @returns {string}
  */

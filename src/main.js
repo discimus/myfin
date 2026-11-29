@@ -1,16 +1,21 @@
 import './styles/fonts.css';
 import './styles/main.css';
 
+import { BuildDashboard } from './application/usecases/build-dashboard.js';
+import { ClassifyTransactions } from './application/usecases/classify-transactions.js';
 import { GenerateReports } from './application/usecases/generate-reports.js';
 import { ParseOfxFile } from './application/usecases/parse-ofx-file.js';
 import { ChartBuilder } from './infrastructure/charting/chart-builder.js';
+import { DEMO_FILE } from './infrastructure/demo/demo-ofx.js';
 import { OfxParser } from './infrastructure/parsers/ofx-parser.js';
 import { InMemoryTransactionRepository } from './infrastructure/repositories/in-memory-transaction-repository.js';
+import { IndexedDbSessionRepository } from './infrastructure/storage/indexed-db-session-repository.js';
+import { LocalPreferencesRepository } from './infrastructure/storage/local-preferences-repository.js';
 import { Loader } from './presentation/components/loader.js';
 import { ThemeToggle } from './presentation/components/theme-toggle.js';
 import { MainView } from './presentation/views/main-view.js';
 
-function bootstrap() {
+async function bootstrap() {
   const loaderElement = document.getElementById('app-loader');
   const root = document.getElementById('conteudo');
   const themeButton = document.getElementById('theme-toggle');
@@ -21,32 +26,69 @@ function bootstrap() {
 
   const loader = new Loader(loaderElement);
   const repository = new InMemoryTransactionRepository();
+  const preferencesRepository = new LocalPreferencesRepository();
+  const sessionRepository = new IndexedDbSessionRepository();
   const parseOfxFile = new ParseOfxFile({ parser: new OfxParser(), repository });
-  const generateReports = new GenerateReports({ maxPieSlices: 8 });
+  const classifyTransactions = new ClassifyTransactions();
+  const buildDashboard = new BuildDashboard({
+    generateReports: new GenerateReports({ maxPieSlices: 8 }),
+  });
   const chartBuilder = new ChartBuilder();
   const view = new MainView({
     root,
     loader,
     parseOfxFile,
-    generateReports,
+    classifyTransactions,
+    buildDashboard,
+    preferencesRepository,
+    sessionRepository,
     chartBuilder,
+    demoFile: DEMO_FILE,
   });
   const themeToggle = new ThemeToggle({
     button: themeButton,
     onChange: () => view.onThemeChange(),
   });
 
-  view.init();
+  let restored = false;
+
+  try {
+    restored = await view.restoreSession();
+  } catch (error) {
+    console.warn('Não foi possível restaurar a sessão anterior.', error);
+  }
+
+  view.init({ restored });
   themeToggle.init();
 
   // Facilita depuração e testes manuais sem acoplar a lógica ao objeto global.
   if (import.meta.env.DEV) {
-    window.__myfin = { view, repository, themeToggle };
+    window.__myfin = {
+      view,
+      repository,
+      preferencesRepository,
+      sessionRepository,
+      themeToggle,
+    };
   }
 }
 
+function start() {
+  bootstrap().catch((error) => {
+    console.error('Falha ao iniciar o MyFin.', error);
+    const loader = document.getElementById('app-loader');
+    const text = loader?.querySelector('[data-loader-text]');
+
+    if (loader && text) {
+      loader.hidden = false;
+      text.textContent =
+        'Não foi possível iniciar o MyFin. Recarregue a página para tentar novamente.';
+    }
+  });
+}
+
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', bootstrap, { once: true });
+  document.addEventListener('DOMContentLoaded', start, { once: true });
 } else {
-  bootstrap();
+  start();
 }

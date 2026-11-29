@@ -31,6 +31,7 @@ export class ParseOfxFile {
    *   transactions: Transaction[],
    *   summary: FinancialSummary,
    *   warnings: string[],
+   *   duplicates: number,
    *   metadata: Object
    * }>}
    */
@@ -72,10 +73,26 @@ export class ParseOfxFile {
     const account = new BankAccount(parsed.account ?? {});
     const transactions = [];
     const warnings = [...(parsed.warnings ?? [])];
+    const seenKeys = new Set();
+    let duplicates = 0;
 
     for (const record of parsed.records ?? []) {
       try {
-        transactions.push(new Transaction(record));
+        const transaction = new Transaction(record);
+        // Só deduplica quando há FITID. Sem ele, duas compras iguais no
+        // mesmo dia podem ser legítimas e não devem ser descartadas.
+        const dedupeKey = transaction.id ? `id:${transaction.id}` : null;
+
+        if (dedupeKey && seenKeys.has(dedupeKey)) {
+          duplicates += 1;
+          continue;
+        }
+
+        if (dedupeKey) {
+          seenKeys.add(dedupeKey);
+        }
+
+        transactions.push(transaction);
       } catch (error) {
         warnings.push(error.message);
       }
@@ -96,6 +113,7 @@ export class ParseOfxFile {
       transactions,
       summary,
       warnings,
+      duplicates,
       metadata: parsed.metadata ?? {},
     };
   }

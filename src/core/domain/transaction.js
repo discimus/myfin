@@ -6,7 +6,7 @@ import { parseDecimal } from '../utils/number.js';
 
 /**
  * Entidade de domínio que representa uma transação bancária.
- * Não depende de DOM, Alpine, Chart.js ou de qualquer detalhe de apresentação.
+ * Não depende de DOM, Chart.js ou de qualquer detalhe de apresentação.
  */
 export class Transaction {
   /**
@@ -15,10 +15,26 @@ export class Transaction {
    *   description?: string,
    *   postedAt: Date|string|number,
    *   type?: string,
-   *   id?: string|null
+   *   id?: string|null,
+   *   categoryId?: string|null,
+   *   merchant?: string|null,
+   *   isTransfer?: boolean,
+   *   isRefund?: boolean,
+   *   excluded?: boolean
    * }} input
    */
-  constructor({ amount, description, postedAt, type, id } = {}) {
+  constructor({
+    amount,
+    description,
+    postedAt,
+    type,
+    id,
+    categoryId = null,
+    merchant = null,
+    isTransfer = false,
+    isRefund = false,
+    excluded = false,
+  } = {}) {
     const parsedAmount = parseDecimal(amount);
 
     if (!Number.isFinite(parsedAmount)) {
@@ -43,6 +59,15 @@ export class Transaction {
         .trim()
         .toUpperCase() || 'OTHER';
     this.id = id === null || id === undefined || id === '' ? null : String(id);
+    this.categoryId =
+      categoryId === null || categoryId === undefined || categoryId === ''
+        ? null
+        : String(categoryId);
+    this.merchant =
+      merchant === null || merchant === undefined || merchant === '' ? null : String(merchant);
+    this.isTransfer = Boolean(isTransfer) || this.categoryId === 'transfer';
+    this.isRefund = Boolean(isRefund);
+    this.excluded = Boolean(excluded) || this.isTransfer;
 
     Object.freeze(this);
   }
@@ -68,12 +93,52 @@ export class Transaction {
     return this.direction === 'expense';
   }
 
+  get countsAsIncome() {
+    return this.amount > 0 && !this.isTransfer && !this.isRefund && !this.excluded;
+  }
+
+  get countsAsExpense() {
+    return this.amount < 0 && !this.isTransfer && !this.excluded;
+  }
+
+  get countsAsRefund() {
+    return this.amount > 0 && this.isRefund && !this.isTransfer && !this.excluded;
+  }
+
   get absoluteAmount() {
     return Math.abs(this.amount);
   }
 
   get isoDate() {
     return toIsoDate(this.postedAt);
+  }
+
+  /** Chave estável para overrides locais. */
+  get key() {
+    if (this.id) {
+      return `id:${this.id}`;
+    }
+
+    return `tx:${this.isoDate}:${this.amount.toFixed(2)}:${this.description}`;
+  }
+
+  /**
+   * Cria uma nova transação imutável com a classificação aplicada.
+   *
+   * @param {{
+   *   categoryId?: string|null,
+   *   merchant?: string|null,
+   *   isTransfer?: boolean,
+   *   isRefund?: boolean,
+   *   excluded?: boolean
+   * }} classification
+   * @returns {Transaction}
+   */
+  withClassification(classification) {
+    return new Transaction({
+      ...this.toJSON(),
+      ...classification,
+    });
   }
 
   toJSON() {
@@ -83,6 +148,11 @@ export class Transaction {
       postedAt: this.postedAt.toISOString(),
       type: this.type,
       id: this.id,
+      categoryId: this.categoryId,
+      merchant: this.merchant,
+      isTransfer: this.isTransfer,
+      isRefund: this.isRefund,
+      excluded: this.excluded,
     };
   }
 }

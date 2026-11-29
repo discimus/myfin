@@ -54,7 +54,39 @@ describe('ParseOfxFile', () => {
     expect(result.summary.totalIncome).toBe(1000);
     expect(result.summary.totalExpenses).toBe(200.5);
     expect(result.summary.balance).toBe(799.5);
+    expect(result.duplicates).toBe(0);
     expect(repository.all()).toHaveLength(2);
+  });
+
+  it('remove duplicatas pelo FITID e informa a quantidade', async () => {
+    const payload = {
+      ...validPayload,
+      records: [...validPayload.records, { ...validPayload.records[0] }],
+    };
+    const repository = new InMemoryTransactionRepository();
+    const useCase = new ParseOfxFile({ parser: parserReturning(payload), repository });
+
+    const result = await useCase.execute(ofxFile());
+
+    expect(result.transactions).toHaveLength(2);
+    expect(result.duplicates).toBe(1);
+    expect(repository.all()).toHaveLength(2);
+  });
+
+  it('não deduplica transações sem FITID', async () => {
+    const payload = {
+      account: {},
+      records: [
+        { amount: 10, description: 'Café', postedAt: '2024-01-01', type: 'DEBIT' },
+        { amount: 10, description: 'Café', postedAt: '2024-01-01', type: 'DEBIT' },
+      ],
+    };
+    const useCase = new ParseOfxFile({ parser: parserReturning(payload) });
+
+    const result = await useCase.execute(ofxFile());
+
+    expect(result.transactions).toHaveLength(2);
+    expect(result.duplicates).toBe(0);
   });
 
   it('ignora registros inválidos e devolve avisos', async () => {

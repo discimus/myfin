@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Visualize extratos OFX no navegador, com resumo financeiro, gráficos e tabela de transações. Seus dados não saem do seu computador."
+      content="Visualize extratos OFX no navegador, com resumo financeiro, gráficos, categorias, insights e orçamento. Seus dados não saem do seu computador."
     />
     <meta name="color-scheme" content="light dark" />
     <meta id="theme-color" name="theme-color" content="#f7faf8" />
-    <title>MyFin — Visualizador de extrato OFX</title>
+    <title>MyFin — Painel financeiro local</title>
     <link rel="shortcut icon" href="/assets/finance-svgrepo-com.svg" type="image/x-icon" />
     <script>
       // Define o tema antes da primeira pintura para evitar flash de cor.
@@ -61,7 +61,7 @@
         />
         <div class="app-bar__titles">
           <span class="app-bar__title">MyFin</span>
-          <span class="app-bar__subtitle">Visualizador de extrato OFX</span>
+          <span class="app-bar__subtitle">Painel financeiro local</span>
         </div>
       </div>
 
@@ -110,8 +110,8 @@
         </p>
         <h1 id="hero-title" class="hero__title">Seu extrato, claro e privado.</h1>
         <p class="hero__text">
-          Importe um arquivo OFX e veja resumo, gráficos e transações. Tudo é processado no seu
-          navegador, sem enviar dados para nenhum servidor.
+          Importe um arquivo OFX e entenda receitas, despesas, categorias e recorrências. Tudo é
+          processado no seu navegador, sem enviar dados para nenhum servidor.
         </p>
       </section>
 
@@ -165,6 +165,17 @@
           <span id="file-name" class="md-chip md-chip--tonal file-name" hidden></span>
         </div>
 
+        <div class="upload-actions">
+          <button id="demo-button" class="md-button md-button--tonal" type="button">
+            <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"
+              />
+            </svg>
+            Ver com dados de exemplo
+          </button>
+        </div>
+
         <div
           id="upload-progress"
           class="md-linear-progress"
@@ -198,168 +209,370 @@
           <li class="md-card md-card--filled tip-step">
             <span class="tip-step__number" aria-hidden="true">2</span>
             <span
-              ><strong>Confira o resumo</strong> de receitas, despesas e saldo, além dos gráficos
-              por período e por descrição.</span
+              ><strong>Revise a importação</strong> e confira conta, período, avisos e
+              duplicatas.</span
             >
           </li>
           <li class="md-card md-card--filled tip-step">
             <span class="tip-step__number" aria-hidden="true">3</span>
             <span
-              ><strong>Explore a tabela</strong> com todas as transações encontradas no
-              extrato.</span
+              ><strong>Explore o painel</strong>, categorize transações, veja insights e defina
+              orçamentos.</span
             >
           </li>
         </ol>
       </section>
 
       <div id="results" class="results" hidden>
-        <section aria-labelledby="summary-title">
+        <div class="results-toolbar">
+          <div class="period-control">
+            <label class="md-field" for="period-select">
+              <span class="md-field__label">Período</span>
+              <select
+                id="period-select"
+                class="md-select"
+                aria-describedby="period-caption"
+              ></select>
+            </label>
+            <div id="period-custom" class="period-custom" hidden>
+              <label class="md-field" for="period-from">
+                <span class="md-field__label">De</span>
+                <input id="period-from" class="md-input" type="date" />
+              </label>
+              <label class="md-field" for="period-to">
+                <span class="md-field__label">Até</span>
+                <input id="period-to" class="md-input" type="date" />
+              </label>
+              <button id="period-apply" class="md-button md-button--tonal" type="button">
+                Aplicar
+              </button>
+            </div>
+          </div>
+          <span id="period-caption" class="period-caption"></span>
+        </div>
+
+        <nav id="results-tabs" class="md-tabs" role="tablist" aria-label="Seções do painel">
+          <button
+            id="tab-overview"
+            class="md-tab"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-overview"
+            tabindex="0"
+            data-tab="overview"
+          >
+            <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z" />
+            </svg>
+            Visão geral
+          </button>
+          <button
+            id="tab-transactions"
+            class="md-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-transactions"
+            tabindex="-1"
+            data-tab="transactions"
+          >
+            <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19.5 3.5 18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5zM19 19.09H5V4.91h14v14.18zM6 15h12v2H6zm0-4h12v2H6zm0-4h12v2H6z"
+              />
+            </svg>
+            Transações
+          </button>
+          <button
+            id="tab-insights"
+            class="md-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-insights"
+            tabindex="-1"
+            data-tab="insights"
+          >
+            <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1-.85.6V16h-4v-2.3l-.85-.6C7.8 12.16 7 10.63 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.63-.8 3.16-2.15 4.1z"
+              />
+            </svg>
+            Insights
+          </button>
+          <button
+            id="tab-budget"
+            class="md-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-budget"
+            tabindex="-1"
+            data-tab="budget"
+          >
+            <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"
+              />
+            </svg>
+            Orçamento
+          </button>
+        </nav>
+
+        <section
+          id="panel-overview"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-overview"
+          tabindex="0"
+        >
+          <section aria-labelledby="summary-title">
+            <div class="section-heading">
+              <h2 id="summary-title">Resumo</h2>
+              <span class="md-chip md-chip--tonal">
+                <svg class="md-chip__icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-5-9L2 6v2h19V6l-9-5z"
+                  />
+                </svg>
+                <span id="account-info"></span>
+              </span>
+            </div>
+
+            <div class="summary-grid">
+              <article class="md-card metric-card metric-card--income">
+                <div class="metric-card__top">
+                  <span class="metric-card__icon" aria-hidden="true">
+                    <svg class="md-icon" viewBox="0 0 24 24">
+                      <path
+                        d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"
+                      />
+                    </svg>
+                  </span>
+                  <span class="metric-card__label">Receitas</span>
+                </div>
+                <strong id="total-income" class="metric-card__value">R$ 0,00</strong>
+                <div class="metric-card__footer">
+                  <span id="income-count" class="metric-card__hint">0 entradas</span>
+                  <span id="income-delta" class="metric-delta">Sem comparação</span>
+                </div>
+              </article>
+
+              <article class="md-card metric-card metric-card--expenses">
+                <div class="metric-card__top">
+                  <span class="metric-card__icon" aria-hidden="true">
+                    <svg class="md-icon" viewBox="0 0 24 24">
+                      <path
+                        d="M16 18l2.29-2.29-4.88-4.88-4 4L2 7.41 3.41 6l6 6 4-4 6.3 6.29L22 12v6z"
+                      />
+                    </svg>
+                  </span>
+                  <span class="metric-card__label">Despesas líquidas</span>
+                </div>
+                <strong id="total-expenses" class="metric-card__value">R$ 0,00</strong>
+                <div class="metric-card__footer">
+                  <span id="expense-count" class="metric-card__hint">0 saídas</span>
+                  <span id="expense-delta" class="metric-delta">Sem comparação</span>
+                </div>
+              </article>
+
+              <article
+                id="balance-card"
+                class="md-card metric-card metric-card--balance is-neutral"
+              >
+                <div class="metric-card__top">
+                  <span class="metric-card__icon" aria-hidden="true">
+                    <svg class="md-icon" viewBox="0 0 24 24">
+                      <path
+                        d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"
+                      />
+                    </svg>
+                  </span>
+                  <span class="metric-card__label">Saldo</span>
+                </div>
+                <strong id="balance" class="metric-card__value">R$ 0,00</strong>
+                <div class="metric-card__footer">
+                  <span id="balance-count" class="metric-card__hint">0 transações</span>
+                  <span id="balance-delta" class="metric-delta">Sem comparação</span>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section aria-labelledby="charts-title">
+            <div class="section-heading">
+              <h2 id="charts-title">Gráficos</h2>
+              <p class="section-heading__hint">Valores em reais, por dia ou por categoria.</p>
+            </div>
+
+            <div class="charts-grid">
+              <article class="md-card md-card--elevated chart-card">
+                <div class="chart-card__header">
+                  <div>
+                    <h3 id="flow-title" class="chart-card__title">Fluxo por dia</h3>
+                    <p class="chart-card__subtitle">Receitas e despesas lado a lado.</p>
+                  </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                  <canvas
+                    id="flow-chart"
+                    role="img"
+                    aria-labelledby="flow-title"
+                    aria-describedby="flow-description"
+                  >
+                    Gráfico de barras com receitas e despesas por dia.
+                  </canvas>
+                  <p id="flow-empty" class="chart-empty" hidden>
+                    Nenhuma transação encontrada no período.
+                  </p>
+                </div>
+                <p id="flow-description" class="visually-hidden"></p>
+              </article>
+
+              <article class="md-card md-card--elevated chart-card">
+                <div class="chart-card__header">
+                  <div>
+                    <h3 id="distribution-title" class="chart-card__title">Distribuição</h3>
+                    <p class="chart-card__subtitle">Participação de cada categoria.</p>
+                  </div>
+                  <div class="md-segmented" role="group" aria-label="Mostrar distribuição de">
+                    <button
+                      class="md-segmented__button"
+                      type="button"
+                      data-distribution="income"
+                      aria-pressed="false"
+                      aria-controls="distribution-chart"
+                    >
+                      <svg
+                        class="md-icon md-segmented__check"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                      </svg>
+                      Receitas
+                    </button>
+                    <button
+                      class="md-segmented__button"
+                      type="button"
+                      data-distribution="expenses"
+                      aria-pressed="true"
+                      aria-controls="distribution-chart"
+                    >
+                      <svg
+                        class="md-icon md-segmented__check"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                      </svg>
+                      Despesas
+                    </button>
+                  </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                  <canvas
+                    id="distribution-chart"
+                    role="img"
+                    aria-labelledby="distribution-title"
+                    aria-describedby="distribution-description"
+                  >
+                    Gráfico de rosca com a distribuição das transações.
+                  </canvas>
+                  <p id="distribution-empty" class="chart-empty" hidden>
+                    Nenhuma despesa encontrada no período.
+                  </p>
+                </div>
+                <p id="distribution-description" class="visually-hidden"></p>
+              </article>
+            </div>
+          </section>
+
+          <section class="overview-insights" aria-labelledby="overview-insights-title">
+            <div class="section-heading">
+              <h2 id="overview-insights-title">Destaques</h2>
+              <button id="overview-see-insights" class="md-button md-button--text" type="button">
+                Ver todos os insights
+              </button>
+            </div>
+            <div id="overview-insights" class="insights-grid"></div>
+            <p id="overview-insights-empty" class="panel-empty" hidden>
+              Nenhum insight disponível para este período.
+            </p>
+          </section>
+        </section>
+
+        <section
+          id="panel-transactions"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-transactions"
+          tabindex="0"
+          hidden
+        >
           <div class="section-heading">
-            <h2 id="summary-title">Resumo</h2>
-            <span class="md-chip md-chip--tonal">
-              <svg class="md-chip__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <div>
+              <h2 id="transactions-title">Transações</h2>
+              <p class="section-heading__hint">
+                Busque, filtre e clique em uma linha para editar a categoria.
+              </p>
+            </div>
+            <div class="section-actions">
+              <span id="transactions-count" class="md-chip" aria-live="polite"> 0 transações </span>
+              <button id="export-csv" class="md-button md-button--outlined" type="button">
+                <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" />
+                </svg>
+                Exportar CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="filter-bar" role="search">
+            <label class="md-search">
+              <svg class="md-icon md-search__icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path
-                  d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-5-9L2 6v2h19V6l-9-5z"
+                  d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
                 />
               </svg>
-              <span id="account-info"></span>
-            </span>
+              <span class="visually-hidden">Buscar transações</span>
+              <input
+                id="transaction-search"
+                type="search"
+                placeholder="Buscar descrição ou comerciante"
+                autocomplete="off"
+              />
+            </label>
+
+            <label class="md-field md-field--compact" for="filter-category">
+              <span class="md-field__label">Categoria</span>
+              <select id="filter-category" class="md-select"></select>
+            </label>
+
+            <label class="md-field md-field--compact" for="filter-type">
+              <span class="md-field__label">Tipo</span>
+              <select id="filter-type" class="md-select">
+                <option value="all">Todos</option>
+                <option value="income">Receitas</option>
+                <option value="expense">Despesas</option>
+                <option value="transfer">Transferências</option>
+                <option value="refund">Estornos</option>
+              </select>
+            </label>
+
+            <label class="md-field md-field--compact" for="filter-sort">
+              <span class="md-field__label">Ordenar</span>
+              <select id="filter-sort" class="md-select">
+                <option value="date-desc">Data (mais recente)</option>
+                <option value="date-asc">Data (mais antiga)</option>
+                <option value="amount-desc">Valor (maior)</option>
+                <option value="amount-asc">Valor (menor)</option>
+              </select>
+            </label>
+
+            <button id="clear-filters" class="md-button md-button--text" type="button" hidden>
+              Limpar filtros
+            </button>
           </div>
 
-          <div class="summary-grid">
-            <article class="md-card metric-card metric-card--income">
-              <div class="metric-card__top">
-                <span class="metric-card__icon" aria-hidden="true">
-                  <svg class="md-icon" viewBox="0 0 24 24">
-                    <path
-                      d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"
-                    />
-                  </svg>
-                </span>
-                <span class="metric-card__label">Receitas totais</span>
-              </div>
-              <strong id="total-income" class="metric-card__value">R$ 0,00</strong>
-              <span id="income-count" class="metric-card__hint">0 entradas</span>
-            </article>
-
-            <article class="md-card metric-card metric-card--expenses">
-              <div class="metric-card__top">
-                <span class="metric-card__icon" aria-hidden="true">
-                  <svg class="md-icon" viewBox="0 0 24 24">
-                    <path
-                      d="M16 18l2.29-2.29-4.88-4.88-4 4L2 7.41 3.41 6l6 6 4-4 6.3 6.29L22 12v6z"
-                    />
-                  </svg>
-                </span>
-                <span class="metric-card__label">Despesas totais</span>
-              </div>
-              <strong id="total-expenses" class="metric-card__value">R$ 0,00</strong>
-              <span id="expense-count" class="metric-card__hint">0 saídas</span>
-            </article>
-
-            <article id="balance-card" class="md-card metric-card metric-card--balance is-neutral">
-              <div class="metric-card__top">
-                <span class="metric-card__icon" aria-hidden="true">
-                  <svg class="md-icon" viewBox="0 0 24 24">
-                    <path
-                      d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"
-                    />
-                  </svg>
-                </span>
-                <span class="metric-card__label">Saldo</span>
-              </div>
-              <strong id="balance" class="metric-card__value">R$ 0,00</strong>
-              <span id="balance-count" class="metric-card__hint">0 transações</span>
-            </article>
-          </div>
-        </section>
-
-        <section aria-labelledby="charts-title">
-          <div class="section-heading">
-            <h2 id="charts-title">Gráficos</h2>
-            <p class="section-heading__hint">Valores em reais, por dia ou por descrição.</p>
-          </div>
-
-          <div class="charts-grid">
-            <article class="md-card md-card--elevated chart-card">
-              <div class="chart-card__header">
-                <div>
-                  <h3 id="flow-title" class="chart-card__title">Fluxo por dia</h3>
-                  <p class="chart-card__subtitle">Receitas e despesas lado a lado.</p>
-                </div>
-              </div>
-              <div class="chart-canvas-wrapper">
-                <canvas
-                  id="flow-chart"
-                  role="img"
-                  aria-labelledby="flow-title"
-                  aria-describedby="flow-description"
-                >
-                  Gráfico de barras com receitas e despesas por dia.
-                </canvas>
-                <p id="flow-empty" class="chart-empty" hidden>
-                  Nenhuma transação encontrada no extrato.
-                </p>
-              </div>
-              <p id="flow-description" class="visually-hidden"></p>
-            </article>
-
-            <article class="md-card md-card--elevated chart-card">
-              <div class="chart-card__header">
-                <div>
-                  <h3 id="distribution-title" class="chart-card__title">Distribuição</h3>
-                  <p class="chart-card__subtitle">Participação de cada descrição.</p>
-                </div>
-                <div class="md-segmented" role="group" aria-label="Mostrar distribuição de">
-                  <button
-                    class="md-segmented__button"
-                    type="button"
-                    data-distribution="income"
-                    aria-pressed="false"
-                    aria-controls="distribution-chart"
-                  >
-                    <svg class="md-icon md-segmented__check" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                    </svg>
-                    Receitas
-                  </button>
-                  <button
-                    class="md-segmented__button"
-                    type="button"
-                    data-distribution="expenses"
-                    aria-pressed="true"
-                    aria-controls="distribution-chart"
-                  >
-                    <svg class="md-icon md-segmented__check" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                    </svg>
-                    Despesas
-                  </button>
-                </div>
-              </div>
-              <div class="chart-canvas-wrapper">
-                <canvas
-                  id="distribution-chart"
-                  role="img"
-                  aria-labelledby="distribution-title"
-                  aria-describedby="distribution-description"
-                >
-                  Gráfico de rosca com a distribuição das transações.
-                </canvas>
-                <p id="distribution-empty" class="chart-empty" hidden>
-                  Nenhuma despesa encontrada no extrato.
-                </p>
-              </div>
-              <p id="distribution-description" class="visually-hidden"></p>
-            </article>
-          </div>
-        </section>
-
-        <section aria-labelledby="transactions-title">
-          <div class="section-heading">
-            <h2 id="transactions-title">Transações</h2>
-            <span id="transactions-count" class="md-chip">0 transações</span>
-          </div>
+          <div id="active-filters" class="filter-chips" hidden></div>
 
           <div class="md-card md-card--outlined table-card">
             <div
@@ -370,30 +583,248 @@
             >
               <table>
                 <caption class="visually-hidden">
-                  Transações do extrato, com data, valor, descrição e tipo.
+                  Transações do período, com data, valor, descrição e categoria.
                 </caption>
                 <thead>
                   <tr>
                     <th scope="col">Data</th>
                     <th scope="col" class="cell-amount">Valor</th>
                     <th scope="col">Descrição</th>
-                    <th scope="col">Tipo</th>
+                    <th scope="col">Categoria</th>
                   </tr>
                 </thead>
                 <tbody id="transactions-body"></tbody>
               </table>
             </div>
           </div>
+          <div id="table-pagination" class="table-pagination" hidden>
+            <button id="page-prev" class="md-button md-button--text" type="button">Anterior</button>
+            <span id="page-info" class="table-pagination__info"></span>
+            <button id="page-next" class="md-button md-button--text" type="button">Próxima</button>
+          </div>
           <p class="table-hint" hidden>Deslize a tabela para o lado para ver todas as colunas.</p>
+        </section>
+
+        <section
+          id="panel-insights"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-insights"
+          tabindex="0"
+          hidden
+        >
+          <div class="section-heading">
+            <div>
+              <h2 id="insights-title">Insights</h2>
+              <p class="section-heading__hint">
+                Observações calculadas localmente, sem julgamento ou recomendação de investimento.
+              </p>
+            </div>
+          </div>
+
+          <div id="insights-list" class="insights-grid"></div>
+          <p id="insights-empty" class="panel-empty" hidden>
+            Ainda não há insights suficientes para este período.
+          </p>
+
+          <section class="recurring-section" aria-labelledby="recurring-title">
+            <div class="section-heading">
+              <div>
+                <h2 id="recurring-title">Recorrências</h2>
+                <p class="section-heading__hint">
+                  Possíveis assinaturas e despesas com intervalo e valor semelhantes.
+                </p>
+              </div>
+            </div>
+            <div id="recurring-list" class="recurring-list"></div>
+          </section>
+        </section>
+
+        <section
+          id="panel-budget"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-budget"
+          tabindex="0"
+          hidden
+        >
+          <div class="section-heading">
+            <div>
+              <h2 id="budget-title">Orçamento</h2>
+              <p class="section-heading__hint">
+                Defina limites mensais por categoria. Os valores ficam somente neste navegador.
+              </p>
+            </div>
+          </div>
+
+          <div id="budget-summary" class="budget-summary" role="status"></div>
+          <div id="budget-list" class="budget-list"></div>
+          <p id="budget-note" class="section-heading__hint"></p>
         </section>
       </div>
 
       <p id="status-message" class="visually-hidden" role="status" aria-live="polite"></p>
 
       <footer class="app-footer">
-        MyFin não envia seus dados para servidores. Todo o processamento acontece neste navegador.
+        <p>
+          MyFin não envia seus dados para servidores. Todo o processamento acontece neste navegador.
+        </p>
+        <button id="clear-data" class="md-button md-button--text" type="button">
+          Apagar dados locais
+        </button>
       </footer>
     </main>
+
+    <dialog id="import-review" class="md-dialog" aria-labelledby="import-review-title">
+      <div class="md-dialog__content">
+        <div class="md-dialog__header">
+          <h2 id="import-review-title">Revisar importação</h2>
+          <p class="supporting-text">
+            Confira a conta, o período e os avisos antes de abrir o painel.
+          </p>
+        </div>
+
+        <dl class="review-grid">
+          <div>
+            <dt>Conta</dt>
+            <dd id="review-account"></dd>
+          </div>
+          <div>
+            <dt>Período</dt>
+            <dd id="review-period"></dd>
+          </div>
+          <div>
+            <dt>Transações</dt>
+            <dd id="review-count"></dd>
+          </div>
+          <div>
+            <dt>Duplicatas</dt>
+            <dd id="review-duplicates"></dd>
+          </div>
+        </dl>
+
+        <div class="review-warnings">
+          <h3>Avisos</h3>
+          <ul id="review-warnings"></ul>
+        </div>
+
+        <label class="md-checkbox">
+          <input id="review-remember" type="checkbox" />
+          <span>Lembrar este extrato neste navegador</span>
+        </label>
+        <p class="supporting-text">
+          O armazenamento é local e pode ser apagado a qualquer momento.
+        </p>
+
+        <div class="md-dialog__actions">
+          <button id="review-cancel" class="md-button md-button--text" type="button">
+            Trocar arquivo
+          </button>
+          <button id="review-confirm" class="md-button md-button--filled" type="button">
+            Abrir painel
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      id="transaction-dialog"
+      class="md-dialog md-dialog--sheet"
+      aria-labelledby="transaction-dialog-title"
+    >
+      <div class="md-dialog__content">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <h2 id="transaction-dialog-title">Detalhes da transação</h2>
+
+        <div class="transaction-summary">
+          <p id="detail-description" class="transaction-summary__description"></p>
+          <strong id="detail-amount" class="transaction-summary__amount"></strong>
+        </div>
+
+        <dl class="review-grid review-grid--compact">
+          <div>
+            <dt>Comerciante</dt>
+            <dd id="detail-merchant"></dd>
+          </div>
+          <div>
+            <dt>Data</dt>
+            <dd id="detail-date"></dd>
+          </div>
+          <div>
+            <dt>Tipo OFX</dt>
+            <dd id="detail-type"></dd>
+          </div>
+        </dl>
+
+        <label class="md-field" for="transaction-category">
+          <span class="md-field__label">Categoria</span>
+          <select id="transaction-category" class="md-select"></select>
+        </label>
+
+        <label class="md-checkbox">
+          <input id="transaction-excluded" type="checkbox" />
+          <span>Não contar no resumo (transferência interna)</span>
+        </label>
+
+        <label class="md-checkbox">
+          <input id="transaction-apply-similar" type="checkbox" />
+          <span>Aplicar categoria a transações semelhantes</span>
+        </label>
+
+        <div class="md-dialog__actions">
+          <button id="transaction-cancel" class="md-button md-button--text" type="button">
+            Cancelar
+          </button>
+          <button id="transaction-save" class="md-button md-button--filled" type="button">
+            Salvar
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="clear-data-dialog" class="md-dialog" aria-labelledby="clear-data-title">
+      <div class="md-dialog__content">
+        <h2 id="clear-data-title">Apagar dados locais?</h2>
+        <p class="supporting-text">
+          Isso remove o extrato salvo, as categorias personalizadas e os orçamentos deste navegador.
+          O tema escolhido é mantido.
+        </p>
+        <div class="md-dialog__actions">
+          <button id="clear-data-cancel" class="md-button md-button--text" type="button">
+            Cancelar
+          </button>
+          <button
+            id="clear-data-confirm"
+            class="md-button md-button--filled md-button--danger"
+            type="button"
+          >
+            Apagar
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <div id="snackbar" class="md-snackbar" role="status" aria-live="polite" hidden>
+      <span id="snackbar-message" class="md-snackbar__message"></span>
+      <button
+        id="snackbar-action"
+        class="md-button md-button--text md-snackbar__action"
+        type="button"
+        hidden
+      ></button>
+      <button
+        id="snackbar-close"
+        class="md-icon-button md-snackbar__close"
+        type="button"
+        aria-label="Fechar aviso"
+      >
+        <svg class="md-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+          />
+        </svg>
+      </button>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -41,6 +41,41 @@ describe('FinancialSummary', () => {
     expect(() => new FinancialSummary({ transactions: 'nope' })).toThrow(ValidationError);
   });
 
+  it('separa estornos e transferências do resultado', () => {
+    const transactions = [
+      new Transaction({ amount: 1000, description: 'Salário', postedAt: '2024-01-05' }),
+      new Transaction({ amount: -200, description: 'Mercado', postedAt: '2024-01-06' }),
+      new Transaction({
+        amount: -500,
+        description: 'Transferência',
+        postedAt: '2024-01-07',
+        type: 'TRANSFER',
+        categoryId: 'transfer',
+      }),
+      new Transaction({
+        amount: 50,
+        description: 'Estorno',
+        postedAt: '2024-01-08',
+        categoryId: 'refund',
+        isRefund: true,
+      }),
+    ];
+    const summary = FinancialSummary.fromTransactions(transactions);
+
+    expect(summary.totalIncome).toBe(1000);
+    expect(summary.totalExpenses).toBe(200);
+    expect(summary.totalRefunds).toBe(50);
+    expect(summary.netExpenses).toBe(150);
+    expect(summary.balance).toBe(850);
+    expect(summary.savingsRate).toBe(0.85);
+    expect(summary.transferCount).toBe(1);
+    expect(summary.refundCount).toBe(1);
+    expect(summary.incomes).toHaveLength(1);
+    expect(summary.expenses).toHaveLength(1);
+    expect(summary.refunds).toHaveLength(1);
+    expect(summary.transfers).toHaveLength(1);
+  });
+
   it('é imutável', () => {
     const summary = FinancialSummary.fromTransactions([transaction(1)]);
 

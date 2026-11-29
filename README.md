@@ -1,7 +1,8 @@
 # MyFin
 
-Visualizador de extratos `.ofx` que roda inteiramente no navegador. Nenhum arquivo é
-enviado para servidores: parsing, cálculos, gráficos e tabela acontecem localmente.
+Painel financeiro pessoal que roda inteiramente no navegador a partir de extratos `.ofx`.
+Nenhum arquivo é enviado para servidores: parsing, categorização, cálculos, gráficos e
+orçamento acontecem localmente.
 
 <p align="center">
   <img src="docs/screenshot-light.png" alt="MyFin no tema claro" width="49%" />
@@ -10,15 +11,28 @@ enviado para servidores: parsing, cálculos, gráficos e tabela acontecem localm
 
 ## Recursos
 
-- Upload por clique ou arrastar/soltar, com validação de extensão e mensagens acessíveis.
-- Resumo de receitas, despesas e saldo em cards tonais.
-- Gráfico de fluxo diário e gráfico de distribuição com alternância entre receitas e despesas.
-- Tabela responsiva com data, valor, descrição e tipo de cada transação.
-- Tema claro e escuro, com detecção da preferência do sistema e alternância manual.
+- Upload por clique ou arrastar/soltar, com validação e mensagens acessíveis.
+- Revisão da importação com conta, período, transações, duplicatas e avisos.
+- Período selecionável: mês mais recente, mês anterior, últimos 3 meses, tudo ou intervalo
+  personalizado.
+- Comparação com o período anterior em receitas, despesas e saldo.
+- Categorização automática de comerciantes e regras editáveis pelo usuário.
+- Tratamento separado de transferências e estornos, com possibilidade de reclassificação.
+- Abas de **Visão geral**, **Transações**, **Insights** e **Orçamento**.
+- Busca, filtros por categoria/tipo, ordenação e exportação CSV das transações filtradas.
+- Detalhe da transação com edição de categoria, exclusão do resumo e aplicação a transações
+  semelhantes.
+- Insights locais: variação de despesas, maior categoria, taxa de poupança, recorrências,
+  transações sem categoria, média diária e maior despesa.
+- Detecção heurística de despesas recorrentes e possíveis assinaturas.
+- Orçamento mensal por categoria, salvo localmente.
+- Dados de exemplo para explorar a aplicação sem um arquivo real.
+- Persistência opcional da última sessão em IndexedDB e botão para apagar todos os dados
+  locais.
+- Tema claro e escuro, com preferência do sistema e alternância manual.
 - Processamento de OFX SGML e XML, incluindo datas com fuso e entidades como `&amp;`.
-- Design System Material Design 3 com tokens de cor, tipografia, forma, elevação, estado
-  e movimento; foco visível e suporte a `prefers-reduced-motion`.
-- Chart.js e Luxon carregados sob demanda, somente depois da importação do extrato.
+- Design System Material Design 3 com foco visível e suporte a `prefers-reduced-motion`.
+- Chart.js e Luxon carregados sob demanda.
 - Roboto variable self-hosted, sem requisições a fontes externas.
 
 ## Tecnologias
@@ -27,7 +41,7 @@ enviado para servidores: parsing, cálculos, gráficos e tabela acontecem localm
 - [Vite](https://vite.dev/) para desenvolvimento e build.
 - [Chart.js](https://www.chartjs.org/) para gráficos.
 - [Luxon](https://moment.github.io/luxon/) para datas OFX.
-- [Jest](https://jestjs.io/) para testes de domínio, parser e casos de uso.
+- [Jest](https://jestjs.io/) para testes de domínio, parser, casos de uso e utilitários.
 - ESLint e Prettier.
 
 ## Como executar
@@ -59,19 +73,22 @@ O Vite abre a aplicação em `http://localhost:5173`.
 ```text
 src/
 ├── core/
-│   ├── domain/          # Transaction, BankAccount, FinancialSummary
-│   ├── ports/           # Contratos de parser e repositório
-│   ├── utils/           # Datas, números e cores
+│   ├── domain/          # Transaction, BankAccount, FinancialSummary, categoria
+│   ├── ports/           # Contratos de parser, repositórios e preferências
+│   ├── utils/           # Datas, números, cores e períodos
 │   └── errors.js
 ├── application/
-│   └── usecases/        # ParseOfxFile, GenerateReports
+│   └── usecases/        # Parse, classificação, dashboard, relatórios e insights
 ├── infrastructure/
 │   ├── parsers/         # OfxParser e data OFX com Luxon lazy
 │   ├── charting/        # ChartBuilder e paleta MD3
-│   └── repositories/    # Repositório em memória
+│   ├── repositories/    # Repositório em memória
+│   ├── storage/         # IndexedDB e preferências locais
+│   └── demo/            # Extrato OFX de demonstração
 ├── presentation/
-│   ├── components/      # Chart, FileInput, Loader, ThemeToggle
+│   ├── components/      # Tabela, gráficos, dialogs, tabs, snackbar, orçamento
 │   ├── views/           # MainView
+│   ├── utils/           # Exportação CSV
 │   └── theme.js         # Leitura dos tokens para o Chart.js
 └── styles/
     ├── fonts.css        # Roboto variable self-hosted
@@ -82,14 +99,44 @@ src/
 
 O código segue uma separação em camadas:
 
-- **Domínio** não conhece DOM, Alpine, Chart.js ou detalhes de arquivo.
+- **Domínio** não conhece DOM, Chart.js, IndexedDB ou detalhes de arquivo.
 - **Aplicação** orquestra casos de uso e depende apenas de portas e entidades.
-- **Infraestrutura** implementa o parser OFX, o repositório em memória e o ChartBuilder.
+- **Infraestrutura** implementa parser OFX, IndexedDB, preferências locais, demo e ChartBuilder.
 - **Apresentação** renderiza a interface e injeta os casos de uso.
 
-O parser OFX não usa `DOMParser`: ele interpreta SGML/XML com expressões regulares e
-pode ser testado diretamente no Node. Chart.js e Luxon são importados dinamicamente para
-manter o carregamento inicial leve.
+Casos de uso principais:
+
+- `ParseOfxFile`: valida o arquivo, converte registros em entidades e remove duplicatas por
+  `FITID`.
+- `ClassifyTransactions`: aplica categorias, regras, comerciantes e flags de transferência
+  e estorno.
+- `BuildDashboard`: filtra o período, compara com a janela anterior e gera relatórios,
+  insights e recorrências.
+- `DetectRecurring`: identifica possíveis despesas recorrentes por intervalo e estabilidade
+  de valor.
+- `GenerateInsights`: produz observações neutras e acionáveis.
+
+O parser OFX não usa `DOMParser`: interpreta SGML/XML com expressões regulares e pode ser
+testado diretamente no Node.
+
+## Privacidade e armazenamento
+
+- Nenhum dado sai do navegador. Não há backend, login ou sincronização em nuvem.
+- A última sessão só é salva se o usuário marcar **“Lembrar este extrato neste navegador”**
+  na revisão da importação.
+- Sessões usam IndexedDB; categorias, regras, orçamentos e tema usam `localStorage`.
+- O botão **Apagar dados locais** remove a sessão salva, categorias personalizadas e
+  orçamentos; o tema é mantido.
+- Limpar os dados do site no navegador também apaga tudo.
+
+## Limitações atuais
+
+- Um extrato/conta por vez; ainda não há consolidação de múltiplas contas.
+- Transferências são identificadas pelo tipo OFX e podem ser reclassificadas manualmente;
+  não há conciliação automática entre dois extratos.
+- A detecção de recorrências é heurística e deve ser tratada como sugestão.
+- Valores em moedas diferentes não são convertidos.
+- Apenas arquivos OFX são aceitos.
 
 ## Design System
 
@@ -103,14 +150,9 @@ Os tokens Material Design 3 ficam em `src/styles/material3/tokens.css`:
 - Formas: `--md-sys-shape-corner-*`, de `none` a `full`.
 - Estado e movimento: opacidades de state layer, durações e easings oficiais.
 
-Os componentes usam variantes MD3 de card (elevated, filled e outlined), botões filled,
-tonal, outlined e text, chips, segmented buttons, banner, progresso linear e indicador
-circular indeterminado.
-
-## Privacidade
-
-O MyFin não possui backend. Todo o conteúdo do arquivo é lido e processado no navegador,
-e nenhuma transação é persistida ou transmitida.
+Os componentes usam variantes MD3 de card, botões filled/tonal/outlined/text, chips,
+segmented buttons, tabs, dialogs, banner, snackbar, progresso linear e indicador circular
+indeterminado.
 
 ## Higiene do repositório
 

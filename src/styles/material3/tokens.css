@@ -170,6 +170,7 @@
   --md-sys-color-outline-variant: #bfc9c6;
   --md-sys-color-inverse-surface: #2e3130;
   --md-sys-color-inverse-on-surface: #eff1ef;
+  --md-sys-color-inverse-primary: #74f8e5;
   --md-sys-color-surface-tint: #006a60;
   --md-sys-color-scrim: #000000;
   --md-sys-color-shadow: #000000;
@@ -301,6 +302,7 @@
   --md-sys-color-outline-variant: #3f4947;
   --md-sys-color-inverse-surface: #dfe4e1;
   --md-sys-color-inverse-on-surface: #2c3130;
+  --md-sys-color-inverse-primary: #006a60;
   --md-sys-color-surface-tint: #4dd9c8;
   --md-sys-color-scrim: #000000;
   --md-sys-color-shadow: #000000;

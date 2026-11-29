@@ -1,6 +1,6 @@
 import { ValidationError } from '../../core/errors.js';
 import { FinancialSummary } from '../../core/domain/financial-summary.js';
-import { toIsoDate } from '../../core/utils/date.js';
+import { getCategoryLabel } from '../../core/domain/category.js';
 
 /**
  * @typedef {Object} ChartSeries
@@ -41,8 +41,8 @@ export class GenerateReports {
     const resolvedSummary =
       summary ?? FinancialSummary.fromTransactions(transactions, { currency });
 
-    const incomes = transactions.filter((transaction) => transaction.amount > 0);
-    const expenses = transactions.filter((transaction) => transaction.amount < 0);
+    const incomes = transactions.filter((transaction) => transaction.countsAsIncome);
+    const expenses = transactions.filter((transaction) => transaction.countsAsExpense);
 
     return {
       account,
@@ -50,8 +50,6 @@ export class GenerateReports {
       summary: resolvedSummary,
       charts: {
         flowByDay: this.#flowByDay(incomes, expenses),
-        incomeByDay: this.#dailySeries(incomes),
-        expensesByDay: this.#dailySeries(expenses, { absolute: true }),
         incomeByCategory: this.#categorySeries(incomes),
         expensesByCategory: this.#categorySeries(expenses, { absolute: true }),
       },
@@ -84,25 +82,13 @@ export class GenerateReports {
     };
 
     for (const transaction of incomes) {
-      const key = toIsoDate(transaction.postedAt);
-
-      if (!key) {
-        continue;
-      }
-
-      const group = ensure(key);
+      const group = ensure(transaction.isoDate);
       group.income += transaction.amount;
       group.incomeCount += 1;
     }
 
     for (const transaction of expenses) {
-      const key = toIsoDate(transaction.postedAt);
-
-      if (!key) {
-        continue;
-      }
-
-      const group = ensure(key);
+      const group = ensure(transaction.isoDate);
       group.expense += Math.abs(transaction.amount);
       group.expenseCount += 1;
     }
@@ -119,80 +105,45 @@ export class GenerateReports {
   }
 
   /**
-   * Agrupa transações por dia e ordena cronologicamente.
-   *
-   * @param {import('../../core/domain/transaction.js').Transaction[]} transactions
-   * @param {{ absolute?: boolean }} [options]
-   * @returns {ChartSeries}
-   */
-  #dailySeries(transactions, { absolute = false } = {}) {
-    /** @type {Map<string, { value: number, count: number }>} */
-    const groups = new Map();
-
-    for (const transaction of transactions) {
-      const key = toIsoDate(transaction.postedAt);
-
-      if (!key) {
-        continue;
-      }
-
-      const current = groups.get(key) ?? { value: 0, count: 0 };
-      current.value += absolute ? Math.abs(transaction.amount) : transaction.amount;
-      current.count += 1;
-      groups.set(key, current);
-    }
-
-    const entries = [...groups.entries()].sort(([first], [second]) => first.localeCompare(second));
-
-    return {
-      labels: entries.map(([label]) => label),
-      values: entries.map(([, group]) => roundCurrency(group.value)),
-      counts: entries.map(([, group]) => group.count),
-    };
-  }
-
-  /**
-   * Agrupa transações por descrição, mantendo as maiores categorias e
-   * somando o restante em "Outros".
+   * Agrupa transações por categoria, mantendo as maiores e somando o
+   * restante em "Outros".
    *
    * @param {import('../../core/domain/transaction.js').Transaction[]} transactions
    * @param {{ absolute?: boolean }} [options]
    * @returns {ChartSeries}
    */
   #categorySeries(transactions, { absolute = false } = {}) {
-    /** @type {Map<string, { value: number, count: number }>} */
+    /** @type {Map<string, { label: string, value: number, count: number }>} */
     const groups = new Map();
 
     for (const transaction of transactions) {
-      const key = transaction.description || 'Sem descrição';
-      const current = groups.get(key) ?? { value: 0, count: 0 };
+      const key = transaction.categoryId ?? 'uncategorized';
+      const current = groups.get(key) ?? {
+        label: getCategoryLabel(transaction.categoryId),
+        value: 0,
+        count: 0,
+      };
       current.value += absolute ? Math.abs(transaction.amount) : transaction.amount;
       current.count += 1;
       groups.set(key, current);
     }
 
-    const sorted = [...groups.entries()].sort(
-      ([, first], [, second]) => second.value - first.value,
-    );
+    const sorted = [...groups.values()].sort((first, second) => second.value - first.value);
     const visible = sorted.slice(0, this.maxPieSlices);
     const remaining = sorted.slice(this.maxPieSlices);
 
     if (remaining.length > 0) {
-      const other = remaining.reduce(
-        (accumulator, [, group]) => ({
-          value: accumulator.value + group.value,
-          count: accumulator.count + group.count,
-        }),
-        { value: 0, count: 0 },
-      );
-
-      visible.push(['Outros', other]);
+      visible.push({
+        label: 'Outros',
+        value: remaining.reduce((accumulator, group) => accumulator + group.value, 0),
+        count: remaining.reduce((accumulator, group) => accumulator + group.count, 0),
+      });
     }
 
     return {
-      labels: visible.map(([label]) => label),
-      values: visible.map(([, group]) => roundCurrency(group.value)),
-      counts: visible.map(([, group]) => group.count),
+      labels: visible.map((group) => group.label),
+      values: visible.map((group) => roundCurrency(group.value)),
+      counts: visible.map((group) => group.count),
     };
   }
 }
