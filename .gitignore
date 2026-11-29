@@ -1,0 +1,131 @@
+# =============================================================================
+# MyFin — arquivos ignorados pelo Git
+#
+# Regra geral:
+#   - Segredos e configurações locais nunca entram no repositório.
+#   - Artefatos gerados por build, testes e ferramentas são recriados.
+#   - Arquivos compartilháveis (package-lock.json, docs/, public/assets/) ficam.
+#
+# Para inspecionar o que está sendo ignorado:
+#   git status --ignored
+#   git check-ignore -v <caminho>
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Dependências e caches de gerenciadores
+# -----------------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+.yarn/
+.pnp
+.pnp.*
+.npm/
+.npx/
+
+# -----------------------------------------------------------------------------
+# Build e artefatos gerados
+# -----------------------------------------------------------------------------
+dist/
+build/
+out/
+.vite/
+.cache/
+.parcel-cache/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+
+# -----------------------------------------------------------------------------
+# Testes, cobertura e relatórios
+# -----------------------------------------------------------------------------
+coverage/
+.nyc_output/
+.jest-cache/
+test-results/
+playwright-report/
+blob-report/
+*.lcov
+
+# -----------------------------------------------------------------------------
+# Ambiente e configurações locais
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+*.local
+*.local.*
+
+# -----------------------------------------------------------------------------
+# Credenciais, tokens e certificados
+# -----------------------------------------------------------------------------
+.npmrc
+.yarnrc
+.yarnrc.yml
+.pnpmrc
+.netrc
+.git-credentials
+
+secrets*.json
+credentials*.json
+service-account*.json
+*-credentials.json
+
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.truststore
+id_rsa
+id_ed25519
+*.ppk
+
+# -----------------------------------------------------------------------------
+# Logs e dumps
+# -----------------------------------------------------------------------------
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pid
+*.seed
+*.stackdump
+
+# -----------------------------------------------------------------------------
+# Sistema operacional
+# -----------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# -----------------------------------------------------------------------------
+# Editores e IDEs
+# -----------------------------------------------------------------------------
+.idea/
+.vscode/
+.history/
+*.swp
+*.swo
+*~
+
+# -----------------------------------------------------------------------------
+# Ferramentas locais de agentes/IDE
+# -----------------------------------------------------------------------------
+.kiro/
+.opencode/
+
+# -----------------------------------------------------------------------------
+# Exceções explícitas
+# -----------------------------------------------------------------------------
+# Mantenha exemplos de configuração versionáveis, sem valores reais.
+!.env.example
+!.env.*.example

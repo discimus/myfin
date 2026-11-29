@@ -1,466 +1,400 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Myfin</title>
-    <link rel="shortcut icon" href="assets/finance-svgrepo-com.svg" type="image/x-icon">
-    <link rel="stylesheet" href="src/css/styles.css">
-</head>
-<div class="loader-container" id="container">
-    <img class="loader" src="assets/finance-svgrepo-com.svg" alt="">
-</div>
-<body>
-    <script src="src/js/myfin.utils.js"></script>
-    <script defer src="dist/alpine-js/cdn.min.js"></script>
-    <script src="dist/chart-js/chart.js"></script>
-    <script src="dist/luxon/luxon.min.js"></script>
-    <div x-data="mainContext" class="global-container">
-        <input @change="handleInputFileChange" x-ref="fileInput" type="file">
-        <div x-show="shouldShowTip" class="tip">
-            <img src="assets/tip.png" alt="">
-        </div>
-        <div class="labels-container" x-show="chartsLoaded">
-            <span>Receitas totais: <b class="font-size-2 color-income" x-html="totalIncome.toFixed(2)"></b></span>
-            <span>Despesas totais: <b class="font-size-2 color-expenses" x-html="totalExpenses.toFixed(2)"></b></span>
-            <span>Saldo: <b class="font-size-2" :class="{ 'color-expenses': (totalIncome - Math.abs(totalExpenses)) < 0, 'color-income': (totalIncome - Math.abs(totalExpenses)) > 0 }" x-html="(totalIncome - Math.abs(totalExpenses)).toFixed(2)"></b></span>
-        </div>
-        <div class="charts-list-container" x-show="chartsLoaded">
-            <div class="chart-container">
-                <canvas id="incomeChart"></canvas>
-            </div>
-            <div class="chart-container">
-                <canvas id="expensesChart"></canvas>
-            </div>
-            <div class="chart-container">
-                <canvas id="incomePieChart"></canvas>
-            </div>
-            <div class="chart-container">
-                <canvas id="expensesPieChart"></canvas>
-            </div>
-        </div>
-        <div class="table-container" x-show="chartsLoaded">
-            <table id="transactions-table" width="100%">
-                <thead>
-                    <tr>
-                        <th align="left" style="width: 30px;">Data</th>
-                        <th align="right">Valor</th>
-                        <th align="left">Descrição</th>
-                    </tr>
-                </th>
-                <tbody>
-                    <template x-for="transaction in transactions">
-                        <tr>
-                            <td x-html="transaction.datetime.toISODate()"></td>
-                            <td align="right" :class="{ 'color-income': transaction.amount > 0, 'color-expenses': transaction.amount < 0 }" x-html="transaction.amount.toFixed(2)"></td>
-                            <td x-html="transaction.description"></td>
-                        </tr>
-                    </template>
-                </tbody>
-            </table>
-        </div>
-    </div>
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Visualize extratos OFX no navegador, com resumo financeiro, gráficos e tabela de transações. Seus dados não saem do seu computador."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta id="theme-color" name="theme-color" content="#f7faf8" />
+    <title>MyFin — Visualizador de extrato OFX</title>
+    <link rel="shortcut icon" href="/assets/finance-svgrepo-com.svg" type="image/x-icon" />
     <script>
-        const loader = document.getElementById('container')
-        const transactionBuilder = {
-            withAmount(amount) {
-                this.amount = amount
-                return this
-            },
-            withDescription(description) {
-                this.description = description
-                return this
-            },
-            withDatetime(datetime) {
-                this.datetime = datetime
-                return this
-            },
-            withType(type) {
-                this.type = type
-                return this
-            },
-            build() {
-                return {
-                    amount: this.amount,
-                    description: this.description,
-                    datetime: this.datetime,
-                    type: this.type,
-                }
-            }
+      // Define o tema antes da primeira pintura para evitar flash de cor.
+      (() => {
+        try {
+          const stored = localStorage.getItem('myfin-theme');
+          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const theme =
+            stored === 'light' || stored === 'dark' ? stored : prefersDark ? 'dark' : 'light';
+
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+          document.querySelector('#theme-color').content = theme === 'dark' ? '#0f1513' : '#f7faf8';
+        } catch {
+          document.documentElement.dataset.theme = 'light';
         }
-
-        const bankAccountBuilder = {
-            withName(name) {
-                this.name = name
-                return this
-            },
-            withBranch(branch) {
-                this.branch = branch
-                return this
-            },
-            withAccount(account) {
-                this.account = account
-                return this
-            },
-            withBankCode(bankCode) {
-                this.bankCode = bankCode
-                return this
-            },
-            withCurrence(currence) {
-                this.currence = currence
-                return this
-            },
-            build() {
-                return {
-                    name: this.name,
-                    branch: this.branch,
-                    account: this.account,
-                    bankCode: this.bankCode,
-                    currence: this.currence
-                }
-            }
-        }
-
-        const utils = {
-            inputFile: {
-                hasFiles(el) {
-                    try {
-                        return el.files.length > 0
-                    } catch {
-                        return false
-                    }
-                }
-            },
-            file: {
-                isOfx(file) {
-                    return file.name.toLowerCase().endsWith('.ofx')
-                },
-                parseXmlContent2Dom(rawContent) {
-                    const ofx = rawContent.split('<OFX>', 2);
-                    const headerString = ofx[0].split(/\r?\n/);
-
-                    let header = {};
-
-                    headerString.forEach(attrs => {
-                        const headAttr = attrs.split(/:/,2);
-                        header[headAttr[0]] = headAttr[1];
-                    });
-
-                    const content = '<OFX>' + ofx[1];
-                    const parser = new DOMParser()
-
-                    return parser.parseFromString(content, "text/xml")
-                }
-            },
-            loader: {
-                showLoader() {
-                    loader.style.display = 'block'
-                },
-                hideLoader() {
-                    loader.style.display = 'none'
-                }
-            }
-        }
-
-        const chartServices = {
-            contexts: {
-                incomeChart: document.getElementById('incomeChart'),
-                expensesChart: document.getElementById('expensesChart'),
-                incomePieChart: document.getElementById('incomePieChart'),
-                expensesPieChart: document.getElementById('expensesPieChart')
-            },
-            charts: {
-                incomeChart: null,
-                expensesChart: null,
-                incomePieChart: null,
-                expensesPieChart: null
-            },
-            bootstrapIncomeChart(labels, data, descriptions, currency = 'BRL') {
-                if (chartServices.charts.incomeChart != null) { chartServices.charts.incomeChart.destroy() }
-
-                const incomeChart = new Chart(chartServices.contexts.incomeChart, {
-                    type: 'bar',
-                    data: { labels: labels, datasets: [{ label: 'Receitas', data: data, borderWidth: 1, backgroundColor: '#98FB98' }] },
-                    options: {
-                        scales: { y: { beginAtZero: true } },
-                        plugins: {
-                            tooltip: {
-                                callbacks: {
-                                    label: function(context) {
-                                        let label = context.dataset.label || '';
-
-                                        if (label) { label += ': ' }
-                                        if (context.parsed.y !== null) { label += new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(context.parsed.y) }
-
-                                        return label;
-                                    },
-                                    title: ctx => {
-                                        const title = `[${ctx[0].label}] ${descriptions[ctx[0].dataIndex].split('-')[0]}`
-                                        return title
-                                    }
-                                }
-                            }
-                        }
-                    }
-                })
-
-                chartServices.charts.incomeChart = incomeChart
-            },
-            bootstrapExpensesChart(labels, data, descriptions, currency = 'BRL') {
-                if (chartServices.charts.expensesChart != null) { chartServices.charts.expensesChart.destroy() }
-
-                const expensesChart = new Chart(chartServices.contexts.expensesChart, {
-                    type: 'bar',
-                    data: { labels: labels, datasets: [{ label: 'Despesas', data: data, borderWidth: 1, backgroundColor: '#FF6B6B' }] },
-                    options: {
-                        scales: { y: { beginAtZero: true } },
-                        plugins: {
-                            tooltip: {
-                                callbacks: {
-                                    label: function(context) {
-                                        let label = context.dataset.label || '';
-
-                                        if (label) { label += ': ' }
-                                        if (context.parsed.y !== null) { label += new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(context.parsed.y) }
-
-                                        return label;
-                                    },
-                                    title: ctx => {
-                                        const title = `[${ctx[0].label}] ${descriptions[ctx[0].dataIndex].split('-')[0]}`
-                                        return title
-                                    }
-                                }
-                            }
-                        }
-                    }
-                })
-
-                chartServices.charts.expensesChart = expensesChart
-            },
-            bootstrapIncomePieChart(labels, data, descriptions, currency = 'BRL') {
-                if (chartServices.charts.incomePieChart != null) { chartServices.charts.incomePieChart.destroy() }
-
-                const incomePieChart = new Chart(chartServices.contexts.incomePieChart, {
-                    type: 'doughnut',
-                    data: { labels: labels, datasets: [{ label: 'Receitas', data: data, borderWidth: 1, backgroundColor: labels.map(() => getRandomPastelColor()) }] },
-                    options: {
-                        scales: { y: { beginAtZero: true } },
-                        plugins: {
-                            title: { display: true, text: 'Receitas', padding: { top: 3, bottom: 15 } },
-                            legend: { display: false },
-                            tooltip: {
-                                callbacks: {
-                                    label: function(context) {
-                                        let label = context.dataset.label || '';
-
-                                        if (label) { label += ': ' }
-                                        if (context.parsed.y !== null) { label += new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(context.parsed) }
-
-                                        return label;
-                                    },
-                                    title: ctx => {
-                                        const title = `[${ctx[0].label}] ${descriptions[ctx[0].dataIndex].split('-')[0]}`
-                                        return title
-                                    }
-                                }
-                            }
-                        }
-                    }
-                })
-
-                chartServices.charts.incomePieChart = incomePieChart
-            },
-            bootstrapExpensesPieChart(labels, data, descriptions, currency = 'BRL') {
-                if (chartServices.charts.expensesPieChart != null) { chartServices.charts.expensesPieChart.destroy() }
-
-                const expensesPieChart = new Chart(chartServices.contexts.expensesPieChart, {
-                    type: 'doughnut',
-                    data: { labels: labels, datasets: [{ label: 'Receitas', data: data, borderWidth: 1, backgroundColor: labels.map(() => getRandomPastelColor()) }] },
-                    options: {
-                        scales: { y: { beginAtZero: true } },
-                        plugins: {
-                            title: { display: true, text: 'Despesas', padding: { top: 3, bottom: 15 } },
-                            legend: { display: false },
-                            tooltip: {
-                                callbacks: {
-                                    label: function(context) {
-                                        let label = context.dataset.label || '';
-
-                                        if (label) { label += ': ' }
-                                        if (context.parsed.y !== null) { label += new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(context.parsed) }
-
-                                        return label;
-                                    },
-                                    title: ctx => {
-                                        const title = `[${ctx[0].label}] ${descriptions[ctx[0].dataIndex].split('-')[0]}`
-                                        return title
-                                    }
-                                }
-                            }
-                        }
-                    }
-                })
-
-                chartServices.charts.expensesPieChart = expensesPieChart
-            },
-            addNewDataToChart(chart, label, data) {
-                chart.data.datasets.forEach(t => {
-                    t.data.push(data)
-                    t.data.shift()
-                })
-
-                chart.data.labels.push(label)
-                chart.data.labels.shift()
-
-                chart.update()
-            },
-        }
-
-        document.addEventListener('alpine:init', () => {
-            Alpine.data('mainContext', () => ({
-                /**
-                 * Bindable variables
-                 */
-                bank: null,
-                transactions: [],
-                incomes: [],
-                expenses: [],
-
-                totalIncome: 0,
-                totalExpenses: 0,
-
-                chartsLoaded: false,
-
-                fileContent: 'No content to display',
-                parsedXml: null,
-
-                shouldShowTip: true,
-
-                /**
-                 * Bindable functions
-                 */
-                handleInputFileChange(e) {
-                    const fileInput = this.$refs.fileInput;
-
-                    if (!utils.inputFile.hasFiles(fileInput)) {
-                        return
-                    }
-
-                    const file = fileInput.files[0]
-
-                    if (!utils.file.isOfx(file)) {
-                        alert('This is not a .OFX file')
-                        return
-                    }
-
-                    this.shouldShowTip = false
-
-                    utils.loader.showLoader()
-
-                    const reader = new FileReader()
-
-                    reader.onload = (e) => {
-                        this.fileContent = e.target.result
-                        this.parsedXml = utils.file.parseXmlContent2Dom(e.target.result)
-                        this.handleParsedXml()
-                    }
-
-                    reader.readAsText(file)
-                },
-                handleParsedXml() {
-                    this.transactions = []
-                    this.incomes = []
-                    this.expenses = []
-
-                    const xml = this.parsedXml
-                    const transacoes = xml.getElementsByTagName('STMTTRN')
-
-                    const moeda = xml.getElementsByTagName('CURDEF')[0].textContent
-                    const banco = xml.getElementsByTagName('BANKID')[0].textContent
-                    const agencia = xml.getElementsByTagName('BRANCHID')[0].textContent
-                    const conta = xml.getElementsByTagName('ACCTID')[0].textContent
-
-                    const bank = bankAccountBuilder
-                        .withCurrence(moeda)
-                        .withBankCode(banco)
-                        .withBranch(agencia)
-                        .withAccount(conta)
-                        .build()
-
-                    this.bank = bank
-
-                    for (let i = 0; i < transacoes.length; i++) {
-                        const item = transacoes[i]
-
-                        const title = item.getElementsByTagName('MEMO')[0].textContent
-                        const value = item.getElementsByTagName('TRNAMT')[0].textContent
-                        const type = item.getElementsByTagName('TRNTYPE')[0].textContent
-                        const rawdate = item.getElementsByTagName('DTPOSTED')[0].textContent
-
-                        const pattern = /[0-9]{8}/g
-                        const parsedRawdate = rawdate.match(pattern)[0]
-
-                        const date = luxon.DateTime.fromFormat(parsedRawdate, 'yyyyMMdd')
-
-                        const transaction = transactionBuilder
-                            .withDescription(title)
-                            .withAmount(Number(value))
-                            .withType(type)
-                            .withDatetime(date)
-                            .build()
-
-                        if (type == 'DEBIT' || type == 'PAYMENT') {
-                            this.expenses.push(transaction)
-                        } else if (type == 'CREDIT') {
-                            this.incomes.push(transaction)
-                        }
-
-                        this.transactions.push(transaction)
-                    }
-
-                    this.renderIncomeVsExpensesChart()
-
-                    utils.loader.hideLoader()
-                },
-                renderIncomeVsExpensesChart() {
-                    const orderedIncomes = this.incomes.sort((a, b) => {
-                        if (a.datetime <= b.datetime) {
-                            return -1
-                        } else {
-                            return 1
-                        }
-                    })
-
-                    const incomeLabels = orderedIncomes.map(t => t.datetime.toISODate())
-                    const incomeValues = orderedIncomes.map(t => t.amount)
-                    const incomeDescriptions = orderedIncomes.map(t => t.description)
-
-                    const orderedExpenses = this.expenses.sort((a, b) => {
-                        if (a.datetime <= b.datetime) {
-                            return -1
-                        } else {
-                            return 1
-                        }
-                    })
-
-                    const expensesLabels = orderedExpenses.map(t => t.datetime.toISODate())
-                    const expensesValues = orderedExpenses.map(t => Math.abs(t.amount))
-                    const expensesDescriptions = orderedExpenses.map(t => t.description)
-
-                    this.totalIncome = this.incomes.reduce((acc, t) => t.amount + acc, 0)
-                    this.totalExpenses = this.expenses.reduce((acc, t) => t.amount + acc, 0)
-
-                    chartServices.bootstrapIncomeChart(incomeLabels, incomeValues, incomeDescriptions)
-                    chartServices.bootstrapExpensesChart(expensesLabels, expensesValues, expensesDescriptions)
-                    chartServices.bootstrapIncomePieChart(incomeLabels, incomeValues, incomeDescriptions)
-                    chartServices.bootstrapExpensesPieChart(expensesLabels, expensesValues, expensesDescriptions)
-
-                    this.chartsLoaded = true
-                }
-            }))
-
-            utils.loader.hideLoader()
-        })
+      })();
     </script>
-</body>
+  </head>
+  <body>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+    <div id="app-loader" class="loader-container" role="status" aria-live="polite">
+      <div class="loader-card">
+        <span class="md-circular-progress" aria-hidden="true"></span>
+        <p class="loader-text" data-loader-text>Carregando MyFin…</p>
+      </div>
+    </div>
+
+    <noscript>
+      <p class="md-banner" role="alert" style="margin: 24px auto; max-width: 720px">
+        <svg class="md-banner__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
+        </svg>
+        <span class="md-banner__message">
+          O MyFin precisa de JavaScript para processar o arquivo OFX localmente.
+        </span>
+      </p>
+    </noscript>
+
+    <header class="app-bar">
+      <div class="app-bar__brand">
+        <img
+          class="app-bar__logo"
+          src="/assets/finance-svgrepo-com.svg"
+          alt=""
+          width="44"
+          height="44"
+        />
+        <div class="app-bar__titles">
+          <span class="app-bar__title">MyFin</span>
+          <span class="app-bar__subtitle">Visualizador de extrato OFX</span>
+        </div>
+      </div>
+
+      <div class="app-bar__actions">
+        <span class="md-chip md-chip--privacy privacy-chip" title="100% processado localmente">
+          <svg class="md-chip__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"
+            />
+          </svg>
+          <span class="visually-hidden">100% processado localmente</span>
+          <span class="privacy-chip__text" aria-hidden="true">100% local</span>
+        </span>
+
+        <button
+          id="theme-toggle"
+          class="md-icon-button"
+          type="button"
+          aria-label="Ativar tema escuro"
+          aria-pressed="false"
+          title="Alternar tema"
+        >
+          <svg class="md-icon theme-icon theme-icon--moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"
+            />
+          </svg>
+          <svg class="md-icon theme-icon theme-icon--sun" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2v-2H2v2zm18 0h2v-2h-2v2zM11 2h2v3h-2V2zm0 17h2v3h-2v-3zM5.99 4.58 4.58 5.99 6.7 8.11 8.11 6.7 5.99 4.58zm12.02 12.02-1.41 1.41 2.12 2.12 1.41-1.41-2.12-2.12zM17.3 6.7l2.12-2.12-1.41-1.41-2.12 2.12 1.41 1.41zM6.7 17.3 4.58 19.42l1.41 1.41 2.12-2.12L6.7 17.3z"
+            />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="conteudo" class="global-container" tabindex="-1">
+      <section class="hero" aria-labelledby="hero-title">
+        <p class="hero__eyebrow">
+          <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"
+            />
+          </svg>
+          Finanças pessoais, sem servidor
+        </p>
+        <h1 id="hero-title" class="hero__title">Seu extrato, claro e privado.</h1>
+        <p class="hero__text">
+          Importe um arquivo OFX e veja resumo, gráficos e transações. Tudo é processado no seu
+          navegador, sem enviar dados para nenhum servidor.
+        </p>
+      </section>
+
+      <section class="md-card md-card--elevated upload-card" aria-labelledby="upload-title">
+        <div class="upload-card__intro">
+          <span class="upload-card__icon" aria-hidden="true">
+            <svg class="md-icon" viewBox="0 0 24 24">
+              <path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z" />
+            </svg>
+          </span>
+          <div class="upload-card__copy">
+            <h2 id="upload-title">Importar extrato</h2>
+            <p class="supporting-text">
+              Selecione ou arraste um arquivo <strong>.ofx</strong> exportado pelo seu banco.
+            </p>
+          </div>
+        </div>
+
+        <div id="file-drop" class="file-drop">
+          <div class="file-drop__copy">
+            <svg class="md-icon file-drop__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z"
+              />
+            </svg>
+            <div class="file-drop__text">
+              <span class="file-drop__title">Arraste seu arquivo aqui</span>
+              <span class="file-drop__hint">Formato aceito: .ofx</span>
+            </div>
+          </div>
+
+          <input
+            id="ofx-file"
+            class="visually-hidden"
+            type="file"
+            accept=".ofx,.OFX"
+            aria-describedby="file-help"
+          />
+          <label class="md-button md-button--filled" for="ofx-file">
+            <svg class="md-icon md-button__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+            </svg>
+            Selecionar arquivo
+          </label>
+        </div>
+
+        <div class="file-meta">
+          <p id="file-help" class="supporting-text">
+            O arquivo é lido apenas neste navegador. Nada é enviado para a internet.
+          </p>
+          <span id="file-name" class="md-chip md-chip--tonal file-name" hidden></span>
+        </div>
+
+        <div
+          id="upload-progress"
+          class="md-linear-progress"
+          role="progressbar"
+          aria-label="Processando extrato"
+          hidden
+        >
+          <span></span>
+        </div>
+
+        <div id="alert" class="md-banner" role="alert" hidden>
+          <svg class="md-banner__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
+          </svg>
+          <div>
+            <strong id="alert-title" class="md-banner__title"></strong>
+            <p id="alert-message" class="md-banner__message"></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="tip" class="tip-section" aria-labelledby="tip-title">
+        <div class="section-heading">
+          <h2 id="tip-title">Como funciona</h2>
+        </div>
+        <ol class="tip-steps">
+          <li class="md-card md-card--filled tip-step">
+            <span class="tip-step__number" aria-hidden="true">1</span>
+            <span><strong>Selecione</strong> um arquivo <strong>.ofx</strong> do seu banco.</span>
+          </li>
+          <li class="md-card md-card--filled tip-step">
+            <span class="tip-step__number" aria-hidden="true">2</span>
+            <span
+              ><strong>Confira o resumo</strong> de receitas, despesas e saldo, além dos gráficos
+              por período e por descrição.</span
+            >
+          </li>
+          <li class="md-card md-card--filled tip-step">
+            <span class="tip-step__number" aria-hidden="true">3</span>
+            <span
+              ><strong>Explore a tabela</strong> com todas as transações encontradas no
+              extrato.</span
+            >
+          </li>
+        </ol>
+      </section>
+
+      <div id="results" class="results" hidden>
+        <section aria-labelledby="summary-title">
+          <div class="section-heading">
+            <h2 id="summary-title">Resumo</h2>
+            <span class="md-chip md-chip--tonal">
+              <svg class="md-chip__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-5-9L2 6v2h19V6l-9-5z"
+                />
+              </svg>
+              <span id="account-info"></span>
+            </span>
+          </div>
+
+          <div class="summary-grid">
+            <article class="md-card metric-card metric-card--income">
+              <div class="metric-card__top">
+                <span class="metric-card__icon" aria-hidden="true">
+                  <svg class="md-icon" viewBox="0 0 24 24">
+                    <path
+                      d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"
+                    />
+                  </svg>
+                </span>
+                <span class="metric-card__label">Receitas totais</span>
+              </div>
+              <strong id="total-income" class="metric-card__value">R$ 0,00</strong>
+              <span id="income-count" class="metric-card__hint">0 entradas</span>
+            </article>
+
+            <article class="md-card metric-card metric-card--expenses">
+              <div class="metric-card__top">
+                <span class="metric-card__icon" aria-hidden="true">
+                  <svg class="md-icon" viewBox="0 0 24 24">
+                    <path
+                      d="M16 18l2.29-2.29-4.88-4.88-4 4L2 7.41 3.41 6l6 6 4-4 6.3 6.29L22 12v6z"
+                    />
+                  </svg>
+                </span>
+                <span class="metric-card__label">Despesas totais</span>
+              </div>
+              <strong id="total-expenses" class="metric-card__value">R$ 0,00</strong>
+              <span id="expense-count" class="metric-card__hint">0 saídas</span>
+            </article>
+
+            <article id="balance-card" class="md-card metric-card metric-card--balance is-neutral">
+              <div class="metric-card__top">
+                <span class="metric-card__icon" aria-hidden="true">
+                  <svg class="md-icon" viewBox="0 0 24 24">
+                    <path
+                      d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"
+                    />
+                  </svg>
+                </span>
+                <span class="metric-card__label">Saldo</span>
+              </div>
+              <strong id="balance" class="metric-card__value">R$ 0,00</strong>
+              <span id="balance-count" class="metric-card__hint">0 transações</span>
+            </article>
+          </div>
+        </section>
+
+        <section aria-labelledby="charts-title">
+          <div class="section-heading">
+            <h2 id="charts-title">Gráficos</h2>
+            <p class="section-heading__hint">Valores em reais, por dia ou por descrição.</p>
+          </div>
+
+          <div class="charts-grid">
+            <article class="md-card md-card--elevated chart-card">
+              <div class="chart-card__header">
+                <div>
+                  <h3 id="flow-title" class="chart-card__title">Fluxo por dia</h3>
+                  <p class="chart-card__subtitle">Receitas e despesas lado a lado.</p>
+                </div>
+              </div>
+              <div class="chart-canvas-wrapper">
+                <canvas
+                  id="flow-chart"
+                  role="img"
+                  aria-labelledby="flow-title"
+                  aria-describedby="flow-description"
+                >
+                  Gráfico de barras com receitas e despesas por dia.
+                </canvas>
+                <p id="flow-empty" class="chart-empty" hidden>
+                  Nenhuma transação encontrada no extrato.
+                </p>
+              </div>
+              <p id="flow-description" class="visually-hidden"></p>
+            </article>
+
+            <article class="md-card md-card--elevated chart-card">
+              <div class="chart-card__header">
+                <div>
+                  <h3 id="distribution-title" class="chart-card__title">Distribuição</h3>
+                  <p class="chart-card__subtitle">Participação de cada descrição.</p>
+                </div>
+                <div class="md-segmented" role="group" aria-label="Mostrar distribuição de">
+                  <button
+                    class="md-segmented__button"
+                    type="button"
+                    data-distribution="income"
+                    aria-pressed="false"
+                    aria-controls="distribution-chart"
+                  >
+                    <svg class="md-icon md-segmented__check" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                    </svg>
+                    Receitas
+                  </button>
+                  <button
+                    class="md-segmented__button"
+                    type="button"
+                    data-distribution="expenses"
+                    aria-pressed="true"
+                    aria-controls="distribution-chart"
+                  >
+                    <svg class="md-icon md-segmented__check" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                    </svg>
+                    Despesas
+                  </button>
+                </div>
+              </div>
+              <div class="chart-canvas-wrapper">
+                <canvas
+                  id="distribution-chart"
+                  role="img"
+                  aria-labelledby="distribution-title"
+                  aria-describedby="distribution-description"
+                >
+                  Gráfico de rosca com a distribuição das transações.
+                </canvas>
+                <p id="distribution-empty" class="chart-empty" hidden>
+                  Nenhuma despesa encontrada no extrato.
+                </p>
+              </div>
+              <p id="distribution-description" class="visually-hidden"></p>
+            </article>
+          </div>
+        </section>
+
+        <section aria-labelledby="transactions-title">
+          <div class="section-heading">
+            <h2 id="transactions-title">Transações</h2>
+            <span id="transactions-count" class="md-chip">0 transações</span>
+          </div>
+
+          <div class="md-card md-card--outlined table-card">
+            <div
+              class="table-scroll"
+              role="region"
+              aria-labelledby="transactions-title"
+              tabindex="0"
+            >
+              <table>
+                <caption class="visually-hidden">
+                  Transações do extrato, com data, valor, descrição e tipo.
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Data</th>
+                    <th scope="col" class="cell-amount">Valor</th>
+                    <th scope="col">Descrição</th>
+                    <th scope="col">Tipo</th>
+                  </tr>
+                </thead>
+                <tbody id="transactions-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="table-hint" hidden>Deslize a tabela para o lado para ver todas as colunas.</p>
+        </section>
+      </div>
+
+      <p id="status-message" class="visually-hidden" role="status" aria-live="polite"></p>
+
+      <footer class="app-footer">
+        MyFin não envia seus dados para servidores. Todo o processamento acontece neste navegador.
+      </footer>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
 </html>
