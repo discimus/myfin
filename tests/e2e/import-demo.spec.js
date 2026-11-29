@@ -143,8 +143,60 @@ test.describe('MyFin', () => {
     await expect(page.locator('#tip')).toBeVisible();
   });
 
-  test('fecha a confirmação de apagar dados pelo clique fora sem apagar', async ({ page }) => {
+  test('mantém a demonstração isolada e temporária', async ({ page }) => {
     await importDemo(page);
+
+    await expect(page.locator('#demo-banner')).toBeVisible();
+    await expect(page.locator('#demo-chip')).toBeVisible();
+    await expect(page.locator('#clear-data')).toBeHidden();
+
+    await page.reload();
+
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#tip')).toBeVisible();
+    await expect(page.locator('#demo-banner')).toBeHidden();
+    await expect(page.locator('#clear-data')).toBeVisible();
+  });
+
+  test('sai da demonstração ao importar o primeiro extrato real', async ({ page }) => {
+    await importDemo(page);
+    await expect(page.locator('#demo-banner')).toBeVisible();
+
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await expect(page.locator('#demo-banner')).toBeHidden();
+    await expect(page.locator('#demo-chip')).toBeHidden();
+    await expect(page.locator('#clear-data')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Contas' }).click();
+    await expect(page.locator('.account-card')).toHaveCount(1);
+    await expect(page.locator('.account-card').first()).toContainText('Ag. 1234');
+    await expect(page.locator('.account-card').first()).not.toContainText('Ag. 0001');
+  });
+
+  test('cancelar importação real a partir do demo mantém o workspace real', async ({ page }) => {
+    await importDemo(page);
+    await expect(page.locator('#demo-banner')).toBeVisible();
+
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-cancel').click();
+
+    await expect(page.locator('#demo-banner')).toBeHidden();
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#tip')).toBeVisible();
+  });
+
+  test('fecha a confirmação de apagar dados pelo clique fora sem apagar', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
     await page.locator('#clear-data').click();
     await expect(page.locator('#clear-data-dialog')).toBeVisible();
 
@@ -579,7 +631,12 @@ test.describe('MyFin', () => {
   });
 
   test('registra falha de importação na aba de logs', async ({ page }) => {
-    await importDemo(page);
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
     await page.locator('#ofx-file').setInputFiles({
       name: 'invalido.ofx',
       mimeType: 'text/plain',

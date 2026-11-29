@@ -2976,3 +2976,40 @@ th[aria-sort='descending'] .table-sort__icon {
     width: 100%;
   }
 }
+
+.demo-banner {
+  align-items: center;
+  color: var(--md-sys-color-on-tertiary-container);
+  background: var(--md-sys-color-tertiary-container);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 32%, transparent);
+}
+
+.demo-banner__body {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.demo-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+  .demo-banner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .demo-banner__actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .demo-banner__actions .md-button {
+    width: 100%;
+  }
+}

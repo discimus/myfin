@@ -258,6 +258,48 @@ describe('IndexedDbLedgerRepository', () => {
     expect(duplicate.import.id).toBe('imp-old');
   });
 
+  it('repara banco v2 sem importLogs ao migrar para v3', async () => {
+    sequence += 1;
+    const name = `myfin-ledger-v2-broken-${sequence}`;
+
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open(name, 2);
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const accounts = db.createObjectStore('accounts', { keyPath: 'id' });
+        accounts.createIndex('fingerprint', 'fingerprint', { unique: false });
+        const snapshots = db.createObjectStore('balanceSnapshots', { keyPath: 'id' });
+        snapshots.createIndex('accountId', 'accountId', { unique: false });
+        snapshots.createIndex('importId', 'importId', { unique: false });
+        const imports = db.createObjectStore('imports', { keyPath: 'id' });
+        imports.createIndex('accountId', 'accountId', { unique: false });
+        imports.createIndex('fileHash', 'fileHash', { unique: false });
+        const records = db.createObjectStore('importTransactions', { keyPath: 'id' });
+        records.createIndex('accountId', 'accountId', { unique: false });
+        records.createIndex('importId', 'importId', { unique: false });
+        records.createIndex('fitid', 'fitid', { unique: false });
+        const transaction = request.transaction;
+        transaction.objectStore('accounts').put(accountRecord());
+        transaction.objectStore('imports').put(importRecord('imp-old'));
+      };
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+    });
+
+    const repository = new IndexedDbLedgerRepository({ name });
+    const data = await repository.load();
+    await repository.saveImportLog({ id: 'log-1', createdAt: '2024-01-01', status: 'success' });
+    const after = await repository.load();
+
+    expect(data.imports).toHaveLength(1);
+    expect(data.importLogs).toEqual([]);
+    expect(after.importLogs.map((log) => log.id)).toEqual(['log-1']);
+  });
+
   it('limpa todo o ledger', async () => {
     const repository = createRepository();
 

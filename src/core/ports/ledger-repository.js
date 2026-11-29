@@ -39,6 +39,14 @@ export class LedgerRepository {
     throw new Error('LedgerRepository.saveImportLog não implementado.');
   }
 
+  /**
+   * @param {string} _logId
+   * @returns {Promise<void>}
+   */
+  async deleteImportLog(_logId) {
+    throw new Error('LedgerRepository.deleteImportLog não implementado.');
+  }
+
   async saveAccount(_account) {
     throw new Error('LedgerRepository.saveAccount não implementado.');
   }

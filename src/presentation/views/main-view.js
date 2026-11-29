@@ -1,5 +1,6 @@
 import { AppError } from '../../core/errors.js';
 import { Account } from '../../core/domain/account.js';
+import { PurgeDemoData } from '../../application/usecases/purge-demo-data.js';
 import {
   BalanceSnapshot,
   calculateBalanceAt,
@@ -44,8 +45,14 @@ export class MainView {
   #classifyTransactions;
   #buildDashboard;
   #preferencesRepository;
+  #realPreferencesRepository;
+  #demoPreferencesRepository;
   #sessionRepository;
   #ledgerRepository;
+  #realLedgerRepository;
+  #demoLedgerRepository;
+  #purgeDemoData;
+  #mode = 'real';
   #chartBuilder;
   #demoFile;
   #elements;
@@ -93,8 +100,10 @@ export class MainView {
    *   classifyTransactions: import('../../application/usecases/classify-transactions.js').ClassifyTransactions,
    *   buildDashboard: import('../../application/usecases/build-dashboard.js').BuildDashboard,
    *   preferencesRepository: import('../../core/ports/preferences-repository.js').PreferencesRepository,
+   *   demoPreferencesRepository: import('../../core/ports/preferences-repository.js').PreferencesRepository,
    *   sessionRepository: import('../../core/ports/session-repository.js').SessionRepository,
    *   ledgerRepository: import('../../core/ports/ledger-repository.js').LedgerRepository,
+   *   demoLedgerRepository: import('../../core/ports/ledger-repository.js').LedgerRepository,
    *   chartBuilder: import('../../infrastructure/charting/chart-builder.js').ChartBuilder,
    *   demoFile: { name: string, text: () => Promise<string> }
    * }} options
@@ -106,8 +115,10 @@ export class MainView {
     classifyTransactions,
     buildDashboard,
     preferencesRepository,
+    demoPreferencesRepository,
     sessionRepository,
     ledgerRepository,
+    demoLedgerRepository,
     chartBuilder,
     demoFile,
   }) {
@@ -121,8 +132,13 @@ export class MainView {
     this.#classifyTransactions = classifyTransactions;
     this.#buildDashboard = buildDashboard;
     this.#preferencesRepository = preferencesRepository;
+    this.#realPreferencesRepository = preferencesRepository;
+    this.#demoPreferencesRepository = demoPreferencesRepository;
     this.#sessionRepository = sessionRepository;
     this.#ledgerRepository = ledgerRepository;
+    this.#realLedgerRepository = ledgerRepository;
+    this.#demoLedgerRepository = demoLedgerRepository;
+    this.#purgeDemoData = new PurgeDemoData({ repository: ledgerRepository });
     this.#chartBuilder = chartBuilder;
     this.#demoFile = demoFile;
     this.#chartBuilder.setTheme(readChartTheme());
@@ -232,6 +248,8 @@ export class MainView {
     });
 
     this.#elements.demoButton.addEventListener('click', this.#handleDemo);
+    this.#elements.demoImport.addEventListener('click', this.#handleDemoImport);
+    this.#elements.demoExit.addEventListener('click', this.#handleDemoExit);
     this.#elements.overviewSeeInsights.addEventListener('click', this.#handleOverviewSeeInsights);
     this.#elements.accountSelect.addEventListener('change', this.#handleAccountSelect);
     this.#elements.manageAccounts.addEventListener('click', this.#handleManageAccounts);
@@ -247,6 +265,8 @@ export class MainView {
    */
   async restoreSession() {
     try {
+      this.#useRealContext();
+      await this.#purgeLegacyDemoData();
       await this.#loadLedger();
 
       if (this.#accounts.length === 0) {
@@ -282,6 +302,7 @@ export class MainView {
   init({ restored = false } = {}) {
     this.#chartBuilder.setTheme(readChartTheme());
     this.#loader.hide();
+    this.#updateModeUI();
     this.#announce('MyFin pronto. Selecione um arquivo OFX para começar.');
 
     if (restored) {
@@ -317,6 +338,10 @@ export class MainView {
       alertMessage: this.#get('#alert-message'),
       uploadProgress: this.#get('#upload-progress'),
       demoButton: this.#get('#demo-button'),
+      demoBanner: this.#get('#demo-banner'),
+      demoChip: this.#get('#demo-chip'),
+      demoImport: this.#get('#demo-import'),
+      demoExit: this.#get('#demo-exit'),
       results: this.#get('#results'),
       tip: this.#get('#tip'),
       status: this.#get('#status-message'),
@@ -518,16 +543,185 @@ export class MainView {
   }
 
   #handleDemo = () => {
-    void this.#processFile(this.#demoFile, { skipReview: true });
+    void this.#enterDemoMode().then(async () => {
+      await this.#processFile(this.#demoFile, {
+        skipReview: true,
+        source: 'demo',
+        silent: true,
+      });
+
+      if (this.#mode === 'demo') {
+        this.#snackbar.show('Modo demonstração ativado. Nada será salvo.', {
+          duration: 6000,
+        });
+      }
+    });
   };
+
+  #handleDemoImport = () => {
+    this.#elements.input.click();
+  };
+
+  #handleDemoExit = () => {
+    void this.#exitDemoMode();
+  };
+
+  #useRealContext() {
+    this.#mode = 'real';
+    this.#ledgerRepository = this.#realLedgerRepository;
+    this.#preferencesRepository = this.#realPreferencesRepository;
+    this.#updateModeUI();
+  }
+
+  #useDemoContext() {
+    this.#mode = 'demo';
+    this.#ledgerRepository = this.#demoLedgerRepository;
+    this.#preferencesRepository = this.#demoPreferencesRepository;
+    this.#updateModeUI();
+  }
+
+  async #enterDemoMode() {
+    if (!this.#demoLedgerRepository || !this.#demoPreferencesRepository) {
+      return;
+    }
+
+    this.#useDemoContext();
+    await this.#demoLedgerRepository.clear();
+    this.#demoPreferencesRepository.clear();
+    this.#selectedAccountId = 'all';
+    this.#resetViewState();
+    this.#updateModeUI();
+    this.#announce('Modo demonstração ativado. Nada será salvo.');
+  }
+
+  async #exitDemoMode() {
+    if (this.#mode !== 'demo') {
+      return;
+    }
+
+    this.#useRealContext();
+    await this.#demoLedgerRepository.clear();
+    this.#demoPreferencesRepository.clear();
+    this.#selectedAccountId = 'all';
+    this.#resetViewState();
+    await this.#loadLedger();
+
+    if (this.#accounts.length > 0) {
+      const stored = readSelectedAccount();
+      this.#selectedAccountId =
+        stored === 'all' && this.#canAggregateAccounts()
+          ? 'all'
+          : this.#accounts.some((account) => account.id === stored)
+            ? stored
+            : this.#defaultAccountSelection();
+      this.#activateLedger({ resetFilters: true });
+    } else {
+      this.#syncAccountSelector();
+      this.#renderAccounts();
+      this.#renderImports();
+      this.#elements.results.hidden = true;
+      this.#elements.tip.hidden = false;
+    }
+
+    this.#updateModeUI();
+    this.#snackbar.show('Você saiu do modo demonstração.', { duration: 5000 });
+  }
+
+  async #purgeLegacyDemoData() {
+    try {
+      const result = await this.#purgeDemoData.execute();
+
+      if (result.removedAccountIds.length > 0) {
+        this.#removeDemoOverrides(result.removedAccountIds);
+      }
+    } catch (error) {
+      console.warn('Não foi possível limpar dados de demonstração antigos.', error);
+    }
+  }
+
+  #removeDemoOverrides(accountIds) {
+    const overrides = this.#realPreferencesRepository.getOverrides();
+    const prefixes = accountIds.map((accountId) => `acct:${accountId}|`);
+    const next = Object.fromEntries(
+      Object.entries(overrides).filter(
+        ([key]) =>
+          !prefixes.some((prefix) => key.startsWith(prefix)) &&
+          !key.startsWith('id:demo-') &&
+          !key.includes('|id:demo-'),
+      ),
+    );
+
+    this.#realPreferencesRepository.setOverrides(next);
+  }
+
+  #resetViewState() {
+    this.#account = null;
+    this.#accounts = [];
+    this.#imports = [];
+    this.#importLogs = [];
+    this.#importTransactions = [];
+    this.#snapshots = [];
+    this.#rawTransactions = [];
+    this.#classifiedTransactions = [];
+    this.#dashboard = null;
+    this.#activeFileName = '';
+    this.#pendingFileName = '';
+    this.#pendingResult = null;
+    this.#pendingDuplicateImport = null;
+    this.#parseDurationMs = null;
+    this.#preferredAccountId = null;
+    this.#fileInput.reset();
+    this.#periodSelector.clear();
+    this.#clearAlert();
+    this.#dashboardPresenter.reset();
+    this.#snackbar.hide();
+    this.#transactionsPanel.setData({ transactions: [] });
+    this.#comparisonPanel.setData({
+      comparison: {
+        hasPrevious: false,
+        currency: 'BRL',
+        totals: {
+          currentExpenses: 0,
+          previousExpenses: 0,
+          expenseDelta: 0,
+        },
+        changes: [],
+      },
+    });
+    this.#accountsPanel.setData({ accounts: [], selectedAccountId: 'all' });
+    this.#importsPanel.setData({ entries: [], accounts: [] });
+    this.#elements.results.hidden = true;
+    this.#elements.tip.hidden = false;
+    this.#tabs.setActive('overview', { emit: false });
+    this.#syncAccountSelector();
+  }
+
+  #updateModeUI() {
+    const demo = this.#mode === 'demo';
+
+    this.#elements.demoBanner.hidden = !demo;
+    this.#elements.demoChip.hidden = !demo;
+    this.#elements.clearData.hidden = demo;
+    this.#root.dataset.mode = this.#mode;
+  }
+
+  #persistSelectedAccount(accountId) {
+    if (this.#mode === 'real') {
+      writeSelectedAccount(accountId);
+    }
+  }
 
   /**
    * @param {{ name: string, text: () => Promise<string> }} file
-   * @param {{ skipReview?: boolean }} [options]
+   * @param {{ skipReview?: boolean, source?: 'ofx'|'demo', silent?: boolean }} [options]
    */
-  async #processFile(file, { skipReview = false } = {}) {
+  async #processFile(file, { skipReview = false, source = 'ofx', silent = false } = {}) {
     if (this.#processing) {
       return;
+    }
+
+    if (source !== 'demo' && this.#mode === 'demo') {
+      await this.#exitDemoMode();
     }
 
     this.#processing = true;
@@ -558,6 +752,8 @@ export class MainView {
         const activated = await this.#handleImportConfirm({
           result,
           remember: true,
+          source,
+          silent,
           accountId: matchedAccount?.id ?? null,
           newAccount: {
             nickname: matchedAccount?.nickname ?? result.account.name,
@@ -629,6 +825,7 @@ export class MainView {
             message: `Arquivo idêntico já importado em ${formatDate(
               duplicateImport.importedAt,
             )} na mesma conta.`,
+            source,
           }),
         );
       }
@@ -657,6 +854,7 @@ export class MainView {
           account: matchedAccount,
           message,
           code: error?.name ?? 'import-error',
+          source,
         }),
       );
       this.#showAlert(message);
@@ -679,6 +877,8 @@ export class MainView {
   #handleImportConfirm = async ({
     result,
     remember,
+    source = 'ofx',
+    silent = false,
     accountId = null,
     newAccount = null,
     openingBalance = null,
@@ -718,6 +918,7 @@ export class MainView {
               result,
               account,
               message: 'Importação aberta sem salvar no histórico.',
+              source,
             }),
           );
           this.#snackbar.show('Importação aberta apenas nesta sessão; nada foi salvo.', {
@@ -815,7 +1016,7 @@ export class MainView {
         rawFileStored: Boolean(saveRawFile && result.rawContent),
         rawFileBlob: saveRawFile ? toStorableContent(result.rawContent) : null,
         rawFileSize: saveRawFile ? (result.fileSize ?? null) : null,
-        source: 'ofx',
+        source,
       };
       const records = result.transactions.map((transaction, index) => ({
         id: `${importId}:${index}`,
@@ -847,7 +1048,7 @@ export class MainView {
       successLog.periodFrom = importRecord.periodFrom;
       successLog.periodTo = importRecord.periodTo;
       successLog.rawFileStored = importRecord.rawFileStored;
-      successLog.source = 'ofx';
+      successLog.source = source;
 
       const outcome = await this.#ledgerRepository.saveImport({
         account: account.toJSON(),
@@ -866,6 +1067,7 @@ export class MainView {
             importId: outcome.import.id,
             historyDuplicateCount,
             message: 'Arquivo detectado como duplicado no momento da gravação.',
+            source,
           }),
         );
         this.#pendingResult = null;
@@ -882,19 +1084,22 @@ export class MainView {
 
       await this.#loadLedger();
       this.#selectedAccountId = account.id;
-      writeSelectedAccount(this.#selectedAccountId);
+      this.#persistSelectedAccount(this.#selectedAccountId);
       this.#activeFileName = importRecord.fileName;
       this.#fileInput.setFileName(this.#activeFileName);
       this.#pendingFileName = '';
       this.#pendingResult = null;
       this.#pendingDuplicateImport = null;
       this.#activateLedger({ resetFilters: true });
-      this.#snackbar.show('Importação salva no histórico.', {
-        actionLabel: 'Ver importações',
-        onAction: () => this.#tabs.setActive('imports'),
-        duration: 7000,
-      });
-      this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      if (!silent) {
+        this.#snackbar.show('Importação salva no histórico.', {
+          actionLabel: 'Ver importações',
+          onAction: () => this.#tabs.setActive('imports'),
+          duration: 7000,
+        });
+        this.#elements.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
 
       return true;
     } catch (error) {
@@ -909,6 +1114,7 @@ export class MainView {
               ? error.message
               : 'Não foi possível abrir o painel com este extrato.',
           code: error?.name ?? 'save-error',
+          source,
         }),
       );
       this.#pendingResult = null;
@@ -1089,6 +1295,7 @@ export class MainView {
     code = null,
     historyDuplicateCount = 0,
     transactionCount = null,
+    source = null,
   }) {
     const dates = (result?.transactions ?? []).map((transaction) => transaction.isoDate).sort();
     const accountLabel =
@@ -1111,7 +1318,7 @@ export class MainView {
       periodFrom: dates[0] ?? null,
       periodTo: dates[dates.length - 1] ?? null,
       durationMs: this.#parseDurationMs,
-      source: result ? 'ofx' : 'file',
+      source: source ?? (result ? 'ofx' : 'file'),
       message,
       code,
     };
@@ -1212,7 +1419,7 @@ export class MainView {
 
     await this.#loadLedger();
     this.#selectedAccountId = account.id;
-    writeSelectedAccount(account.id);
+    this.#persistSelectedAccount(account.id);
   }
 
   /**
@@ -1405,7 +1612,7 @@ export class MainView {
     }
 
     this.#selectedAccountId = value;
-    writeSelectedAccount(value);
+    this.#persistSelectedAccount(value);
     this.#activateLedger({ resetFilters: false, preserveTab: true });
   };
 
@@ -1560,7 +1767,7 @@ export class MainView {
 
     if (action === 'select') {
       this.#selectedAccountId = accountId;
-      writeSelectedAccount(accountId);
+      this.#persistSelectedAccount(accountId);
       this.#activateLedger({ resetFilters: true });
       this.#tabs.setActive('transactions');
       return;
@@ -1614,7 +1821,7 @@ export class MainView {
           await this.#ledgerRepository.deleteAccount(accountId);
           await this.#loadLedger();
           this.#selectedAccountId = this.#defaultAccountSelection();
-          writeSelectedAccount(this.#selectedAccountId);
+          this.#persistSelectedAccount(this.#selectedAccountId);
           this.#renderAccounts();
           this.#syncAccountSelector();
           this.#activateLedger({ resetFilters: true });
@@ -1649,7 +1856,7 @@ export class MainView {
 
       await this.#loadLedger();
       this.#selectedAccountId = account.id;
-      writeSelectedAccount(account.id);
+      this.#persistSelectedAccount(account.id);
       this.#renderAccounts();
       this.#syncAccountSelector();
       this.#activateLedger({ resetFilters: false, preserveTab: true });
@@ -1680,7 +1887,7 @@ export class MainView {
       this.#accountById(entry.accountId)
     ) {
       this.#selectedAccountId = entry.accountId;
-      writeSelectedAccount(entry.accountId);
+      this.#persistSelectedAccount(entry.accountId);
       this.#activateLedger({ resetFilters: false, preserveTab: true });
       this.#tabs.setActive(action === 'transactions' ? 'transactions' : 'accounts');
     }
@@ -1709,7 +1916,7 @@ export class MainView {
           await this.#ledgerRepository.deleteImport(importId);
           await this.#loadLedger();
           this.#selectedAccountId = this.#defaultAccountSelection();
-          writeSelectedAccount(this.#selectedAccountId);
+          this.#persistSelectedAccount(this.#selectedAccountId);
           this.#renderAccounts();
           this.#syncAccountSelector();
           this.#activateLedger({ resetFilters: true, preserveTab: true });
@@ -2060,6 +2267,10 @@ export class MainView {
   };
 
   #openClearDialog = () => {
+    if (this.#mode === 'demo') {
+      return;
+    }
+
     if (!this.#elements.clearDataDialog.open) {
       this.#elements.clearDataDialog.showModal();
     }
@@ -2104,7 +2315,7 @@ export class MainView {
     this.#pendingFileName = '';
     this.#pendingResult = null;
     this.#pendingDuplicateImport = null;
-    writeSelectedAccount('all');
+    this.#persistSelectedAccount('all');
     this.#fileInput.reset();
     this.#periodSelector.clear();
     this.#clearAlert();
@@ -2194,6 +2405,8 @@ export class MainView {
     this.#confirmDialog.destroy();
     this.#snackbar.destroy();
     this.#elements.demoButton.removeEventListener('click', this.#handleDemo);
+    this.#elements.demoImport.removeEventListener('click', this.#handleDemoImport);
+    this.#elements.demoExit.removeEventListener('click', this.#handleDemoExit);
     this.#elements.overviewSeeInsights.removeEventListener(
       'click',
       this.#handleOverviewSeeInsights,

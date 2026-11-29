@@ -99,6 +99,35 @@
     </header>
 
     <main id="conteudo" class="global-container" tabindex="-1">
+      <section
+        id="demo-banner"
+        class="md-banner demo-banner"
+        role="status"
+        aria-live="polite"
+        hidden
+      >
+        <svg class="md-banner__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+          />
+        </svg>
+        <div class="demo-banner__body">
+          <strong class="md-banner__title">Modo demonstração</strong>
+          <p class="md-banner__message">
+            Você está explorando dados fictícios. Nada será salvo no seu histórico real e a
+            demonstração reinicia ao recarregar a página.
+          </p>
+        </div>
+        <div class="demo-banner__actions">
+          <button id="demo-import" class="md-button md-button--filled" type="button">
+            Importar meu extrato
+          </button>
+          <button id="demo-exit" class="md-button md-button--text" type="button">
+            Sair da demonstração
+          </button>
+        </div>
+      </section>
+
       <section class="hero" aria-labelledby="hero-title">
         <p class="hero__eyebrow">
           <svg class="md-icon md-icon--small" viewBox="0 0 24 24" aria-hidden="true">
@@ -256,6 +285,7 @@
             <button id="manage-accounts" class="md-button md-button--text" type="button">
               Gerenciar contas
             </button>
+            <span id="demo-chip" class="md-chip md-chip--tonal" hidden>Demonstração</span>
           </div>
           <span id="period-caption" class="period-caption"></span>
         </div>

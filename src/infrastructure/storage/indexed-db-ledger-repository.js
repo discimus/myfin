@@ -1,7 +1,7 @@
 import { LedgerRepository } from '../../core/ports/ledger-repository.js';
 
 const DB_NAME = 'myfin-ledger';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORES = Object.freeze({
   accounts: 'accounts',
   snapshots: 'balanceSnapshots',
@@ -118,6 +118,14 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
     await done;
   }
 
+  async deleteImportLog(logId) {
+    const db = await this.#open();
+    const transaction = db.transaction(STORES.importLogs, 'readwrite');
+    const done = transactionDone(transaction);
+    transaction.objectStore(STORES.importLogs).delete(logId);
+    await done;
+  }
+
   async saveAccount(account) {
     const db = await this.#open();
     const transaction = db.transaction(STORES.accounts, 'readwrite');
@@ -181,7 +189,25 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
   async #open() {
     if (!this.#dbPromise) {
       this.#dbPromise = new Promise((resolve, reject) => {
+        let settled = false;
+        let blockedTimer = null;
         const request = indexedDB.open(this.#name, this.#version);
+
+        const fail = (error) => {
+          if (settled) {
+            return;
+          }
+
+          settled = true;
+
+          if (blockedTimer) {
+            clearTimeout(blockedTimer);
+            blockedTimer = null;
+          }
+
+          this.#dbPromise = null;
+          reject(error);
+        };
 
         request.onupgradeneeded = () => {
           const db = request.result;
@@ -230,15 +256,56 @@ export class IndexedDbLedgerRepository extends LedgerRepository {
 
         request.onsuccess = () => {
           const db = request.result;
+
+          if (settled) {
+            db.close();
+            return;
+          }
+
+          settled = true;
+
+          if (blockedTimer) {
+            clearTimeout(blockedTimer);
+            blockedTimer = null;
+          }
+
+          const missingStores = Object.values(STORES).filter(
+            (storeName) => !db.objectStoreNames.contains(storeName),
+          );
+
+          if (missingStores.length > 0) {
+            db.close();
+            this.#dbPromise = null;
+            reject(
+              new Error(
+                `O banco local est? incompat?vel. Stores ausentes: ${missingStores.join(', ')}.`,
+              ),
+            );
+            return;
+          }
+
           db.onversionchange = () => {
             db.close();
             this.#dbPromise = null;
           };
           resolve(db);
         };
-        request.onerror = () => reject(request.error);
+
+        request.onerror = () => fail(request.error ?? new Error('Falha ao abrir o banco local.'));
+
         request.onblocked = () => {
-          reject(new Error('O banco local está aberto em outra aba. Feche-a e tente novamente.'));
+          if (blockedTimer) {
+            return;
+          }
+
+          blockedTimer = setTimeout(() => {
+            const error = new Error(
+              'O banco local est? aberto em outra aba. Feche as outras abas do MyFin e tente novamente.',
+            );
+            error.name = 'StorageBlockedError';
+            error.code = 'STORAGE_BLOCKED';
+            fail(error);
+          }, 10_000);
         };
       });
     }
