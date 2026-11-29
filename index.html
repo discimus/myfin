@@ -489,6 +489,32 @@
                 </div>
                 <p id="balance-evolution-description" class="visually-hidden"></p>
               </article>
+
+              <article class="md-card md-card--elevated chart-card chart-card--wide">
+                <div class="chart-card__header">
+                  <div>
+                    <h3 id="monthly-title" class="chart-card__title">Evolução mensal</h3>
+                    <p class="chart-card__subtitle">
+                      Receitas, despesas e saldo em todos os meses do período. Clique em um mês para
+                      abrir.
+                    </p>
+                  </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                  <canvas
+                    id="monthly-chart"
+                    role="img"
+                    aria-labelledby="monthly-title"
+                    aria-describedby="monthly-description"
+                  >
+                    Gráfico de barras e linha com receitas, despesas e saldo por mês.
+                  </canvas>
+                  <p id="monthly-empty" class="chart-empty" hidden>
+                    Sem histórico mensal suficiente.
+                  </p>
+                </div>
+                <p id="monthly-description" class="visually-hidden"></p>
+              </article>
               <article class="md-card md-card--elevated chart-card">
                 <div class="chart-card__header">
                   <div>
@@ -569,32 +595,6 @@
                   </p>
                 </div>
                 <p id="distribution-description" class="visually-hidden"></p>
-              </article>
-
-              <article class="md-card md-card--elevated chart-card chart-card--wide">
-                <div class="chart-card__header">
-                  <div>
-                    <h3 id="monthly-title" class="chart-card__title">Evolução mensal</h3>
-                    <p class="chart-card__subtitle">
-                      Receitas, despesas e saldo em todos os meses do período. Clique em um mês para
-                      abrir.
-                    </p>
-                  </div>
-                </div>
-                <div class="chart-canvas-wrapper">
-                  <canvas
-                    id="monthly-chart"
-                    role="img"
-                    aria-labelledby="monthly-title"
-                    aria-describedby="monthly-description"
-                  >
-                    Gráfico de barras e linha com receitas, despesas e saldo por mês.
-                  </canvas>
-                  <p id="monthly-empty" class="chart-empty" hidden>
-                    Sem histórico mensal suficiente.
-                  </p>
-                </div>
-                <p id="monthly-description" class="visually-hidden"></p>
               </article>
 
               <article class="md-card md-card--elevated chart-card chart-card--wide">

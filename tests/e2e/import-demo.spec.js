@@ -18,6 +18,17 @@ test.describe('MyFin', () => {
     await expect(page.locator('#monthly-chart')).toBeVisible();
     await expect(page.locator('#monthly-description')).toContainText('Evolução de');
 
+    const chartOrder = (
+      await page.locator('.charts-grid .chart-card__title').allTextContents()
+    ).map((title) => title.trim());
+    expect(chartOrder).toEqual([
+      'Evolução do saldo',
+      'Evolução mensal',
+      'Fluxo por dia',
+      'Distribuição',
+      'Fluxo do dinheiro',
+    ]);
+
     const incomeButton = page.locator('[data-distribution="income"]');
     await incomeButton.click();
     await expect(incomeButton).toHaveAttribute('aria-pressed', 'true');
