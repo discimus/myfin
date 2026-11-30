@@ -3,6 +3,10 @@ import { getCategoryLabel, normalizeText } from '../../core/domain/category.js';
 import { formatDate, toIsoDate } from '../../core/utils/date.js';
 import { formatCurrency, formatInteger, formatPercent } from '../../core/utils/number.js';
 import { daysInRange } from '../../core/utils/period.js';
+import { DetectAnomalies } from './detect-anomalies.js';
+
+const UPCOMING_WINDOW_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Gera insights curtos, neutros e acionáveis sobre o período analisado.
@@ -10,11 +14,25 @@ import { daysInRange } from '../../core/utils/period.js';
  */
 export class GenerateInsights {
   /**
+   * @param {{ detectAnomalies?: DetectAnomalies }} [dependencies]
+   */
+  constructor({ detectAnomalies = new DetectAnomalies() } = {}) {
+    this.detectAnomalies = detectAnomalies;
+  }
+
+  /**
    * @param {{
    *   transactions: import('../../core/domain/transaction.js').Transaction[],
+   *   allTransactions?: import('../../core/domain/transaction.js').Transaction[],
    *   summary: import('../../core/domain/financial-summary.js').FinancialSummary,
    *   previousSummary?: import('../../core/domain/financial-summary.js').FinancialSummary|null,
-   *   recurring?: Array<{ monthlyEstimate: number, annualEstimate?: number }>,
+   *   recurring?: Array<{
+   *     merchant?: string,
+   *     monthlyEstimate: number,
+   *     annualEstimate?: number,
+   *     averageAmount?: number,
+   *     nextExpectedDate?: string
+   *   }>,
    *   period: { from: string, to: string },
    *   today?: Date
    * }} input
@@ -28,6 +46,7 @@ export class GenerateInsights {
    */
   execute({
     transactions,
+    allTransactions = transactions,
     summary,
     previousSummary = null,
     recurring = [],
@@ -121,6 +140,40 @@ export class GenerateInsights {
       });
     }
 
+    const upcomingFrom = toIsoDate(today);
+    const upcomingLimit = toIsoDate(new Date(today.getTime() + UPCOMING_WINDOW_DAYS * DAY_MS));
+    const upcoming = recurring
+      .filter(
+        (item) =>
+          item.nextExpectedDate &&
+          item.nextExpectedDate >= upcomingFrom &&
+          item.nextExpectedDate <= upcomingLimit,
+      )
+      .sort((first, second) => first.nextExpectedDate.localeCompare(second.nextExpectedDate));
+
+    if (upcoming.length > 0) {
+      const next = upcoming[0];
+      const amount = Number.isFinite(next.averageAmount)
+        ? next.averageAmount
+        : next.monthlyEstimate;
+      const extra =
+        upcoming.length > 1
+          ? ` Mais ${formatInteger(upcoming.length - 1)} nos próximos ${UPCOMING_WINDOW_DAYS} dias.`
+          : '';
+
+      insights.push({
+        id: 'upcoming-recurring',
+        priority: 75,
+        tone: 'neutral',
+        title: 'Próxima recorrência',
+        message: `${next.merchant ?? 'Despesa recorrente'}: ${formatCurrency(
+          amount,
+          currency,
+        )} em ${formatDate(next.nextExpectedDate)}.${extra}`,
+        action: null,
+      });
+    }
+
     if (summary.totalIncome > 0) {
       insights.push({
         id: 'savings-rate',
@@ -182,6 +235,35 @@ export class GenerateInsights {
             : 'transações ainda não têm categoria'
         }. Categorizar melhora os gráficos e o orçamento.`,
         action: { type: 'filter', categoryId: 'uncategorized' },
+      });
+    }
+
+    const anomalies = this.detectAnomalies.execute({
+      transactions,
+      baselineTransactions: allTransactions.filter(
+        (transaction) => transaction.isoDate < period.from,
+      ),
+    });
+
+    if (anomalies.length > 0) {
+      const top = anomalies[0];
+      const ratio = top.median > 0 ? top.amount / top.median : null;
+      const ratioLabel = ratio
+        ? `, ${ratio.toFixed(1).replace('.', ',')}x a mediana histórica`
+        : '';
+
+      insights.push({
+        id: 'unusual-expenses',
+        priority: 95,
+        tone: 'warning',
+        title: 'Gastos fora do padrão',
+        message: `${formatInteger(anomalies.length)} ${
+          anomalies.length === 1 ? 'despesa fugiu' : 'despesas fugiram'
+        } do padrão histórico. A maior foi ${top.merchant}: ${formatCurrency(
+          top.amount,
+          currency,
+        )} em ${formatDate(top.date)}${ratioLabel}.`,
+        action: { type: 'filter', categoryId: top.categoryId ?? 'uncategorized' },
       });
     }
 

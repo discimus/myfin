@@ -13,6 +13,11 @@ describe('category helpers', () => {
     );
     expect(normalizeMerchant('SUPERMERCADO EXTRA LTDA 1234')).toBe('Supermercado Extra');
     expect(normalizeMerchant('PIX JOAO DA SILVA')).toBe('Joao da Silva');
+    expect(normalizeMerchant('MP*SUPERMERCADO EXTRA')).toBe('Supermercado Extra');
+    expect(normalizeMerchant('PAG*PADARIA')).toBe('Padaria');
+    expect(normalizeMerchant('PAYPAL *SPOTIFY')).toBe('Spotify');
+    expect(normalizeMerchant('LOJA 12.345.678/0001-90')).toBe('Loja');
+    expect(normalizeMerchant('SUPERMERCADO PARCELA 03/12')).toBe('Supermercado');
     expect(normalizeMerchant('')).toBe('Sem descrição');
   });
 

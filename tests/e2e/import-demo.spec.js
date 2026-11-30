@@ -905,6 +905,24 @@ test.describe('MyFin', () => {
     await expect(page.locator('.import-log')).toHaveCount(2);
   });
 
+  test('destaca gastos fora do padrão histórico', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/gastos-anomalia.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Insights' }).click();
+    const card = page.locator('#insights-list .insight-card', { hasText: 'Gastos fora do padrão' });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('Supermercado Extra');
+    await expect(card).toContainText('600,00');
+    await expect(card.getByRole('button', { name: 'Ver transações' })).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    await expect(page.locator('#transactions-body')).toContainText('Supermercado Extra');
+  });
+
   test('corrige charset declarado incorretamente no cabeçalho', async ({ page }) => {
     await page.goto('/');
     await page.locator('#ofx-file').setInputFiles('tests/fixtures/extrato-utf8-header-1252.ofx');

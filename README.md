@@ -39,10 +39,14 @@ orçamento acontecem localmente.
   itens por página.
 - Detalhe da transação com edição de categoria, exclusão do resumo e aplicação a transações
   semelhantes.
+- Normalização de comerciantes com remoção de CNPJ, parcelas e prefixos de adquirentes,
+  melhorando agrupamento e sugestões.
 - Insights locais: variação de despesas, maior categoria, comerciante frequente, projeção
-  simples do mês em curso, valor investido, taxa de poupança, recorrências (com custo anual),
-  transações sem categoria, média diária e maior despesa.
-- Detecção heurística de despesas recorrentes e possíveis assinaturas.
+  simples do mês em curso, valor investido, taxa de poupança, recorrências (com custo anual e
+  próxima data), gastos fora do padrão histórico, transações sem categoria, média diária e
+  maior despesa.
+- Detecção heurística de despesas recorrentes e possíveis assinaturas, com próximo vencimento.
+- Detecção estatística de anomalias por categoria e comerciante usando mediana e MAD.
 - Orçamento mensal por categoria, salvo localmente.
 - Dados de exemplo com um clique, abrindo o painel direto.
 - Persistência opcional da última sessão em IndexedDB e botão para apagar todos os dados

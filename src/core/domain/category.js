@@ -85,7 +85,12 @@ export function normalizeText(value) {
 
 const SMALL_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
 const MERCHANT_NOISE =
-  /\b(ltda|me|epp|sa|s a|comercio|com|pagamento|compra|debito|credito|pix|ted|doc)\b/gi;
+  /\b(ltda|me|epp|sa|s a|comercio|com|pagamento|compra|debito|credito|pix|ted|doc|parcela|parcelado)\b/gi;
+const MERCHANT_PREFIX =
+  /^\s*(?:mp|pag|pagseguro|ifd|stone|cielo|rede|getnet|ebanx|paypal|picpay|mercado\s*pago)\s*\*+\s*/i;
+const CNPJ_PATTERN = /\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g;
+const INSTALLMENT_PATTERN =
+  /\b(?:parcela|parcelado|parc|pc)\.?\s*\d{1,2}\s*(?:\/|de)\s*\d{1,2}\b/gi;
 
 /**
  * Normaliza a descrição bruta do OFX em um nome de comerciante legível.
@@ -101,6 +106,9 @@ export function normalizeMerchant(description) {
   }
 
   const cleaned = original
+    .replace(CNPJ_PATTERN, ' ')
+    .replace(INSTALLMENT_PATTERN, ' ')
+    .replace(MERCHANT_PREFIX, ' ')
     .replace(/\b\d{4,}\b/g, ' ')
     .replace(MERCHANT_NOISE, ' ')
     .replace(/[^\p{L}\p{N}\s.&-]/gu, ' ')

@@ -205,4 +205,85 @@ describe('GenerateInsights', () => {
 
     expect(insights.some((insight) => insight.id === 'expense-change')).toBe(false);
   });
+
+  it('detecta gastos fora do padrão histórico', () => {
+    const baseline = [100, 105, 95, 110, 90, 102, 98, 108].map((amount, index) =>
+      transaction({
+        amount: -amount,
+        description: 'Mercado Central',
+        date: `2023-12-${String(index + 1).padStart(2, '0')}`,
+        categoryId: 'groceries',
+      }),
+    );
+    const outlier = transaction({
+      amount: -600,
+      description: 'Mercado Central',
+      date: '2024-01-15',
+      categoryId: 'groceries',
+    });
+    const transactions = [outlier];
+    const summary = FinancialSummary.fromTransactions(transactions);
+    const insights = useCase.execute({
+      transactions,
+      allTransactions: [...baseline, ...transactions],
+      summary,
+      recurring: [],
+      period: { from: '2024-01-01', to: '2024-01-31' },
+      today: new Date('2024-01-20T12:00:00Z'),
+    });
+    const anomaly = insights.find((insight) => insight.id === 'unusual-expenses');
+
+    expect(anomaly).toBeDefined();
+    expect(anomaly.tone).toBe('warning');
+    expect(anomaly.message).toContain('Mercado Central');
+    expect(anomaly.message).toContain('600,00');
+    expect(anomaly.message).toContain('x a mediana');
+    expect(anomaly.action).toEqual({ type: 'filter', categoryId: 'groceries' });
+  });
+
+  it('mostra a próxima recorrência dentro de 30 dias', () => {
+    const transactions = [
+      transaction({
+        amount: 3000,
+        description: 'Salário',
+        date: '2024-01-02',
+        categoryId: 'salary',
+        type: 'CREDIT',
+      }),
+      transaction({
+        amount: -100,
+        description: 'Mercado',
+        date: '2024-01-05',
+        categoryId: 'groceries',
+      }),
+    ];
+    const summary = FinancialSummary.fromTransactions(transactions);
+    const insights = useCase.execute({
+      transactions,
+      summary,
+      recurring: [
+        {
+          merchant: 'Netflix',
+          monthlyEstimate: 39.9,
+          averageAmount: 39.9,
+          nextExpectedDate: '2024-01-25',
+        },
+        {
+          merchant: 'Spotify',
+          monthlyEstimate: 21.9,
+          averageAmount: 21.9,
+          nextExpectedDate: '2024-02-20',
+        },
+      ],
+      period: { from: '2024-01-01', to: '2024-01-31' },
+      today: new Date('2024-01-10T12:00:00Z'),
+    });
+    const upcoming = insights.find((insight) => insight.id === 'upcoming-recurring');
+
+    expect(upcoming).toBeDefined();
+    expect(upcoming.title).toBe('Próxima recorrência');
+    expect(upcoming.message).toContain('Netflix');
+    expect(upcoming.message).toContain('25/01/2024');
+    expect(upcoming.message).not.toContain('Spotify');
+  });
 });
