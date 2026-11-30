@@ -87,7 +87,11 @@ export class ClassifyTransactions {
         : null;
       const relatedAccount = matchedAccount ?? pairAccount;
       const transferTarget = descriptionTarget ?? pairMatch?.counterpartTarget ?? null;
-      const autoTransfer = Boolean(relatedAccount && !hasUserOverride);
+      const sourceRegistered = Boolean(
+        transaction.accountId &&
+        safeAccounts.some((account) => account.id === transaction.accountId),
+      );
+      const autoTransfer = Boolean(relatedAccount && sourceRegistered && !hasUserOverride);
       const normalizedMerchant = normalizeMerchant(transaction.description);
       const inferred = inferCategory(
         {
@@ -165,7 +169,7 @@ export class ClassifyTransactions {
       const excluded =
         override && Object.prototype.hasOwnProperty.call(override, 'excluded')
           ? Boolean(override.excluded)
-          : autoTransfer || isTransfer;
+          : autoTransfer;
 
       return transaction.withClassification({
         categoryId,

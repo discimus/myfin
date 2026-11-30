@@ -98,7 +98,7 @@ export class Transaction {
     this.isTransfer = Boolean(isTransfer) || this.categoryId === 'transfer';
     this.isRefund = Boolean(isRefund);
     this.isInvestment = Boolean(isInvestment) || this.categoryId === 'investments';
-    this.excluded = Boolean(excluded) || this.isTransfer;
+    this.excluded = Boolean(excluded);
     this.categorySource = CLASSIFICATION_SOURCES.has(categorySource) ? categorySource : null;
     this.categoryConfidence = Number.isFinite(categoryConfidence)
       ? Math.min(1, Math.max(0, Number(categoryConfidence)))
@@ -151,13 +151,11 @@ export class Transaction {
   }
 
   get countsAsIncome() {
-    return (
-      this.amount > 0 && !this.isTransfer && !this.isRefund && !this.isInvestment && !this.excluded
-    );
+    return this.amount > 0 && !this.isRefund && !this.isInvestment && !this.excluded;
   }
 
   get countsAsExpense() {
-    return this.amount < 0 && !this.isTransfer && !this.isInvestment && !this.excluded;
+    return this.amount < 0 && !this.isInvestment && !this.excluded;
   }
 
   get countsAsRefund() {

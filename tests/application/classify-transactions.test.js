@@ -59,7 +59,7 @@ describe('ClassifyTransactions', () => {
     expect(result.countsAsExpense).toBe(true);
   });
 
-  it('marca estornos e transferências automaticamente', () => {
+  it('marca estornos e transferências externas automaticamente', () => {
     const [refund, transfer] = useCase.execute({
       transactions: [
         transaction({ amount: 45, description: 'Estorno Supermercado', type: 'CREDIT' }),
@@ -70,8 +70,26 @@ describe('ClassifyTransactions', () => {
     expect(refund.isRefund).toBe(true);
     expect(refund.countsAsRefund).toBe(true);
     expect(transfer.isTransfer).toBe(true);
-    expect(transfer.excluded).toBe(true);
-    expect(transfer.countsAsExpense).toBe(false);
+    expect(transfer.categoryId).toBe('transfer');
+    expect(transfer.excluded).toBe(false);
+    expect(transfer.countsAsExpense).toBe(true);
+  });
+
+  it('não ignora transferência para conta não cadastrada', () => {
+    const [result] = useCase.execute({
+      transactions: [
+        transaction({
+          amount: -500,
+          description: 'TED Agência: 655 Conta: 35462431-8',
+          type: 'TRANSFER',
+        }),
+      ],
+    });
+
+    expect(result.isTransfer).toBe(true);
+    expect(result.excluded).toBe(false);
+    expect(result.countsAsExpense).toBe(true);
+    expect(result.transferAccountId).toBeNull();
   });
 
   it('aplica regras personalizadas', () => {
@@ -200,6 +218,13 @@ describe('ClassifyTransactions', () => {
       branch: '655',
       accountNumber: '35462431-8',
     };
+    const source = {
+      id: 'acct-source',
+      nickname: 'Conta corrente',
+      bankCode: '001',
+      branch: '1234',
+      accountNumber: '12345-6',
+    };
 
     it('ignora automaticamente quando a conta destino está cadastrada', () => {
       const [result] = useCase.execute({
@@ -208,9 +233,10 @@ describe('ClassifyTransactions', () => {
             amount: -500,
             description: 'TED Agência: 655 Conta: 35462431-8',
             type: 'DEBIT',
+            accountId: source.id,
           }),
         ],
-        accounts: [destination],
+        accounts: [source, destination],
       });
 
       expect(result.categoryId).toBe('transfer');
@@ -234,9 +260,10 @@ describe('ClassifyTransactions', () => {
             amount: -500,
             description: 'TED Agência: 655 Conta: 35462431-8',
             type: 'DEBIT',
+            accountId: source.id,
           }),
         ],
-        accounts: [],
+        accounts: [source],
       });
 
       expect(result.categoryId).toBeNull();
@@ -246,6 +273,24 @@ describe('ClassifyTransactions', () => {
       expect(result.transferTarget).not.toBeNull();
     });
 
+    it('não ignora quando a conta de origem não está cadastrada', () => {
+      const [result] = useCase.execute({
+        transactions: [
+          transaction({
+            amount: -500,
+            description: 'TED Agência: 655 Conta: 35462431-8',
+            type: 'DEBIT',
+            accountId: 'acct-desconhecida',
+          }),
+        ],
+        accounts: [destination],
+      });
+
+      expect(result.isTransfer).toBe(false);
+      expect(result.excluded).toBe(false);
+      expect(result.countsAsExpense).toBe(true);
+    });
+
     it('usa conta isolada como fallback em contexto de transferência', () => {
       const [result] = useCase.execute({
         transactions: [
@@ -253,9 +298,10 @@ describe('ClassifyTransactions', () => {
             amount: -500,
             description: 'PIX para Conta: 35462431-8',
             type: 'DEBIT',
+            accountId: source.id,
           }),
         ],
-        accounts: [{ ...destination, branch: '' }],
+        accounts: [source, { ...destination, branch: '' }],
       });
 
       expect(result.categorySource).toBe('account-transfer');
@@ -269,9 +315,10 @@ describe('ClassifyTransactions', () => {
             amount: -500,
             description: 'Pagamento Conta: 35462431-8',
             type: 'DEBIT',
+            accountId: source.id,
           }),
         ],
-        accounts: [destination],
+        accounts: [source, destination],
       });
 
       expect(result.transferTarget).toBeNull();
@@ -284,10 +331,11 @@ describe('ClassifyTransactions', () => {
         amount: -500,
         description: 'TED Agência: 655 Conta: 35462431-8',
         type: 'DEBIT',
+        accountId: source.id,
       });
       const [result] = useCase.execute({
         transactions: [original],
-        accounts: [destination],
+        accounts: [source, destination],
         overrides: {
           [original.key]: {
             categoryId: 'leisure',

@@ -119,11 +119,26 @@ describe('Transaction', () => {
     expect(reclassified.countsAsExpense).toBe(true);
   });
 
-  it('respeita transferências, estornos e exclusões no resumo', () => {
-    const transfer = new Transaction({
+  it('respeita transferências internas, transferências externas, estornos e exclusões', () => {
+    const internalTransfer = new Transaction({
       amount: -500,
       description: 'Transferência para poupança',
       postedAt: '2024-01-01',
+      type: 'TRANSFER',
+      categoryId: 'transfer',
+      excluded: true,
+    });
+    const externalExpense = new Transaction({
+      amount: -300,
+      description: 'Transferência para conta externa',
+      postedAt: '2024-01-02',
+      type: 'TRANSFER',
+      categoryId: 'transfer',
+    });
+    const externalIncome = new Transaction({
+      amount: 200,
+      description: 'Transferência recebida de conta externa',
+      postedAt: '2024-01-03',
       type: 'TRANSFER',
       categoryId: 'transfer',
     });
@@ -141,9 +156,13 @@ describe('Transaction', () => {
       excluded: true,
     });
 
-    expect(transfer.isTransfer).toBe(true);
-    expect(transfer.excluded).toBe(true);
-    expect(transfer.countsAsExpense).toBe(false);
+    expect(internalTransfer.isTransfer).toBe(true);
+    expect(internalTransfer.excluded).toBe(true);
+    expect(internalTransfer.countsAsExpense).toBe(false);
+    expect(externalExpense.isTransfer).toBe(true);
+    expect(externalExpense.excluded).toBe(false);
+    expect(externalExpense.countsAsExpense).toBe(true);
+    expect(externalIncome.countsAsIncome).toBe(true);
     expect(refund.countsAsRefund).toBe(true);
     expect(refund.countsAsIncome).toBe(false);
     expect(excluded.countsAsExpense).toBe(false);

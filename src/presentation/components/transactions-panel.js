@@ -700,9 +700,7 @@ export class TransactionsPanel {
       } pelo filtro`;
     }
 
-    const summaryTransactions = selected.filter(
-      (transaction) => !transaction.isTransfer && !transaction.excluded,
-    );
+    const summaryTransactions = selected.filter((transaction) => !transaction.excluded);
     const total = summaryTransactions.reduce((sum, transaction) => sum + transaction.amount, 0);
     const totalLabel = `Total no resumo: ${formatCurrency(total, this.#currency)}`;
     const title =
@@ -729,12 +727,12 @@ export class TransactionsPanel {
    */
   #updateBulkExcludeAction(selected) {
     const button = this.#elements.bulkExclude;
-    const eligible = selected.filter((transaction) => !transaction.isTransfer);
+    const eligible = selected.filter((transaction) => !isInternalTransfer(transaction));
 
     if (eligible.length === 0) {
       button.disabled = true;
       button.textContent = 'Fora do resumo';
-      button.setAttribute('aria-label', 'Transferências já ficam fora do resumo');
+      button.setAttribute('aria-label', 'Transferências internas já ficam fora do resumo');
       return;
     }
 
@@ -786,7 +784,7 @@ export class TransactionsPanel {
 
   #handleBulkToggleExcluded = () => {
     const selected = this.#selectedTransactions();
-    const eligible = selected.filter((transaction) => !transaction.isTransfer);
+    const eligible = selected.filter((transaction) => !isInternalTransfer(transaction));
 
     if (eligible.length === 0) {
       return;
@@ -851,7 +849,7 @@ export class TransactionsPanel {
   #openRowMenu(transaction, anchor) {
     const items = [{ label: 'Editar detalhes…', value: 'details' }];
 
-    if (!transaction.isTransfer) {
+    if (!isInternalTransfer(transaction)) {
       items.push({
         label: transaction.excluded ? 'Incluir no resumo' : 'Fora do resumo',
         value: 'toggle-excluded',
@@ -1104,7 +1102,7 @@ export class TransactionsPanel {
     row.dataset.key = transaction.scopedKey;
     row.setAttribute('aria-selected', String(this.#selected.has(transaction.scopedKey)));
 
-    if (transaction.isTransfer || transaction.excluded) {
+    if (transaction.excluded) {
       row.classList.add('transaction--excluded');
     }
 
@@ -1186,7 +1184,7 @@ export class TransactionsPanel {
       const day = document.createElement('li');
       day.className = 'transaction-day';
       const total = transactions
-        .filter((transaction) => !transaction.isTransfer && !transaction.excluded)
+        .filter((transaction) => !transaction.excluded)
         .reduce((sum, transaction) => sum + transaction.amount, 0);
       const header = document.createElement('div');
       header.className = 'transaction-day__header';
@@ -1229,7 +1227,7 @@ export class TransactionsPanel {
     item.dataset.key = transaction.scopedKey;
     item.setAttribute('aria-selected', String(this.#selected.has(transaction.scopedKey)));
 
-    if (transaction.isTransfer || transaction.excluded) {
+    if (transaction.excluded) {
       item.classList.add('transaction--excluded');
     }
 
@@ -1422,7 +1420,7 @@ export class TransactionsPanel {
 
   #buildTotalLabel(transactions) {
     const total = transactions
-      .filter((transaction) => !transaction.isTransfer && !transaction.excluded)
+      .filter((transaction) => !transaction.excluded)
       .reduce((sum, transaction) => sum + transaction.amount, 0);
 
     return `Total no resumo ${formatCurrency(total, this.#currency)}`;
@@ -1514,7 +1512,7 @@ function buildMetaLabel(
     transaction.categorySource === 'account-transfer' ||
     transaction.categorySource === 'account-transfer-pair';
 
-  if (transaction.excluded && (!transaction.isTransfer || isAccountTransfer)) {
+  if (transaction.excluded) {
     parts.push('Fora do resumo');
   }
 
@@ -1535,6 +1533,19 @@ function buildMetaLabel(
   }
 
   return parts.join(' · ');
+}
+
+/**
+ * @param {import('../../core/domain/transaction.js').Transaction} transaction
+ * @returns {boolean}
+ */
+function isInternalTransfer(transaction) {
+  return Boolean(
+    transaction?.isTransfer &&
+    (transaction.transferAccountId ||
+      transaction.categorySource === 'account-transfer' ||
+      transaction.categorySource === 'account-transfer-pair'),
+  );
 }
 
 /**

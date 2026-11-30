@@ -385,7 +385,7 @@ test.describe('MyFin', () => {
     expect(totalAfterUndo).not.toBe(totalBefore);
   });
 
-  test('não permite incluir transferências no resumo em lote', async ({ page }) => {
+  test('não permite incluir transferências internas no resumo em lote', async ({ page }) => {
     await page.goto('/');
     await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia.ofx');
     await expect(page.locator('#import-review')).toBeVisible();
@@ -410,7 +410,7 @@ test.describe('MyFin', () => {
     await expect(page.locator('#bulk-exclude')).toBeDisabled();
     await expect(page.locator('#bulk-exclude')).toHaveAttribute(
       'aria-label',
-      'Transferências já ficam fora do resumo',
+      'Transferências internas já ficam fora do resumo',
     );
   });
 
@@ -446,20 +446,51 @@ test.describe('MyFin', () => {
     await expect(total).toContainText('221,70');
   });
 
-  test('não soma transferências no total da seleção', async ({ page }) => {
-    await importDemo(page);
-    await page.getByRole('tab', { name: 'Transações' }).click();
-    await page.locator('#filter-type').selectOption('transfer');
+  test('não soma transferências internas no total da seleção', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
 
-    const rows = page.locator('#transactions-body tr[data-key]');
-    await expect(rows.first()).toBeVisible();
-    await rows.first().locator('[data-select-key]').check();
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia-destino.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    const row = page.locator('#transactions-body tr[data-key]', {
+      hasText: 'Transferência recebida',
+    });
+    await row.locator('[data-select-key]').check();
 
     await expect(page.locator('#bulk-total')).toContainText('0,00');
     await expect(page.locator('#bulk-total')).toHaveAttribute(
       'title',
       'Nenhuma das transações selecionadas entra no resumo.',
     );
+  });
+
+  test('conta transferência para conta não cadastrada como despesa', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#ofx-file').setInputFiles('tests/fixtures/transferencia-externa.ofx');
+    await expect(page.locator('#import-review')).toBeVisible();
+    await page.locator('#review-confirm').click();
+    await expect(page.locator('#results')).toBeVisible();
+
+    await expect(page.locator('#total-income')).toContainText('1.000,00');
+    await expect(page.locator('#total-expenses')).toContainText('500,00');
+
+    await page.getByRole('tab', { name: 'Transações' }).click();
+    const row = page.locator('#transactions-body tr[data-key]', {
+      hasText: 'Transferência para conta externa',
+    });
+    await expect(row).toContainText('Transferências');
+    await expect(row).not.toContainText('Fora do resumo');
+    await expect(page.locator('#transactions-total')).toContainText('500,00');
+
+    await page.locator('#filter-type').selectOption('expense');
+    await expect(row).toBeVisible();
   });
 
   test('separa investimentos das despesas e permite filtrar', async ({ page }) => {

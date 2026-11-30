@@ -67,7 +67,12 @@ describe('transaction-filter', () => {
 
   it('filtra por tipo financeiro', () => {
     expect(descriptions({ type: 'income' })).toEqual(['Salário ACME']);
-    expect(descriptions({ type: 'expense' })).toEqual(['Aluguel', 'Mercado', 'Sem categoria']);
+    expect(descriptions({ type: 'expense' })).toEqual([
+      'Aluguel',
+      'Pix enviado',
+      'Mercado',
+      'Sem categoria',
+    ]);
     expect(descriptions({ type: 'transfer' })).toEqual(['Pix enviado']);
     expect(descriptions({ type: 'refund' })).toEqual(['Estorno']);
   });

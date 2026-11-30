@@ -55,7 +55,14 @@ describe('GenerateReports', () => {
       transactions: [
         transaction(1000, 'Salário', '2024-01-05', 'CREDIT', 'salary'),
         transaction(-100, 'Mercado', '2024-01-06', 'DEBIT', 'groceries'),
-        transaction(-500, 'Transferência', '2024-01-07', 'TRANSFER', 'transfer'),
+        new Transaction({
+          amount: -500,
+          description: 'Transferência',
+          postedAt: '2024-01-07',
+          type: 'TRANSFER',
+          categoryId: 'transfer',
+          excluded: true,
+        }),
         new Transaction({
           amount: 30,
           description: 'Estorno',
@@ -73,6 +80,19 @@ describe('GenerateReports', () => {
     expect(report.charts.flowByDay.expenses).toEqual([0, 100]);
     expect(report.charts.expensesByCategory.labels).toEqual(['Mercado']);
     expect(report.charts.expensesByCategory.values).toEqual([100]);
+  });
+
+  it('inclui transferências externas no fluxo e na categoria de despesa', () => {
+    const report = new GenerateReports().execute({
+      transactions: [
+        transaction(1000, 'Salário', '2024-01-05', 'CREDIT', 'salary'),
+        transaction(-500, 'Transferência enviada', '2024-01-07', 'TRANSFER', 'transfer'),
+      ],
+    });
+
+    expect(report.summary.totalExpenses).toBe(500);
+    expect(report.charts.expensesByCategory.labels).toEqual(['Transferências']);
+    expect(report.charts.expensesByCategory.values).toEqual([500]);
   });
 
   it('reaproveita o resumo recebido', () => {

@@ -51,6 +51,7 @@ describe('FinancialSummary', () => {
         postedAt: '2024-01-07',
         type: 'TRANSFER',
         categoryId: 'transfer',
+        excluded: true,
       }),
       new Transaction({
         amount: 50,
@@ -85,6 +86,7 @@ describe('FinancialSummary', () => {
         type: 'DEBIT',
         categoryId: 'transfer',
         accountId: 'acct-a',
+        excluded: true,
       }),
       new Transaction({
         amount: 500,
@@ -93,6 +95,7 @@ describe('FinancialSummary', () => {
         type: 'CREDIT',
         categoryId: 'transfer',
         accountId: 'acct-b',
+        excluded: true,
       }),
       new Transaction({ amount: 1000, description: 'Salário', postedAt: '2024-01-05' }),
     ]);
@@ -102,6 +105,30 @@ describe('FinancialSummary', () => {
     expect(summary.balance).toBe(1000);
     expect(summary.transferCount).toBe(2);
     expect(summary.transfers).toHaveLength(2);
+  });
+
+  it('inclui transferências externas como receita e despesa', () => {
+    const summary = FinancialSummary.fromTransactions([
+      new Transaction({
+        amount: -500,
+        description: 'Transferência enviada',
+        postedAt: '2024-01-10',
+        type: 'TRANSFER',
+        categoryId: 'transfer',
+      }),
+      new Transaction({
+        amount: 300,
+        description: 'Transferência recebida',
+        postedAt: '2024-01-11',
+        type: 'TRANSFER',
+        categoryId: 'transfer',
+      }),
+    ]);
+
+    expect(summary.totalExpenses).toBe(500);
+    expect(summary.totalIncome).toBe(300);
+    expect(summary.balance).toBe(-200);
+    expect(summary.transferCount).toBe(2);
   });
 
   it('separa investimentos do resultado e calcula o valor investido', () => {

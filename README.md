@@ -27,7 +27,8 @@ orçamento acontecem localmente.
   "Investido" e integração ao Sankey.
 - Tratamento separado de transferências e estornos, com possibilidade de reclassificação.
 - Transferências entre contas cadastradas são reconhecidas automaticamente, inclusive pelos
-  dois lados do lançamento, e ficam fora de todos os totalizadores.
+  dois lados do lançamento, e ficam fora de todos os totalizadores. Transferências de ou para
+  contas não cadastradas entram normalmente como receitas ou despesas.
 - Ações em lote para incluir ou excluir transações do resumo, com desfazer, total no resumo
   da seleção e indicação de quantas selecionadas estão ocultas pelo filtro atual.
 - Abas de **Visão geral**, **Transações**, **Insights** e **Orçamento**.
@@ -173,7 +174,8 @@ testado diretamente no Node.
 
 - A importação em lote aceita até 20 arquivos e 50 MB no total por vez.
 - O pareamento entre contas usa valor e data com tolerância de 3 dias; transferências com
-  descrições fora do padrão ainda podem exigir classificação manual.
+  descrições fora do padrão podem exigir classificação manual. Transferências externas só
+  são ignoradas se o usuário marcar explicitamente “Fora do resumo”.
 - A detecção de recorrências é heurística e deve ser tratada como sugestão.
 - Valores em moedas diferentes não são convertidos.
 - Apenas arquivos OFX são aceitos.

@@ -2,13 +2,14 @@ import { BuildDashboard } from '../../src/application/usecases/build-dashboard.j
 import { Transaction } from '../../src/core/domain/transaction.js';
 import { ValidationError } from '../../src/core/errors.js';
 
-function transaction({ amount, description, date, categoryId, type = 'DEBIT' }) {
+function transaction({ amount, description, date, categoryId, type = 'DEBIT', excluded = false }) {
   return new Transaction({
     amount,
     description,
     postedAt: date,
     type,
     categoryId,
+    excluded,
     merchant: description,
   });
 }
@@ -33,6 +34,7 @@ const transactions = [
     date: '2026-01-15',
     categoryId: 'transfer',
     type: 'TRANSFER',
+    excluded: true,
   }),
   transaction({
     amount: 800,

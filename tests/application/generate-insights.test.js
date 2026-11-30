@@ -2,13 +2,21 @@ import { GenerateInsights } from '../../src/application/usecases/generate-insigh
 import { FinancialSummary } from '../../src/core/domain/financial-summary.js';
 import { Transaction } from '../../src/core/domain/transaction.js';
 
-function transaction({ amount, description, date, categoryId = null, type = 'DEBIT' }) {
+function transaction({
+  amount,
+  description,
+  date,
+  categoryId = null,
+  type = 'DEBIT',
+  excluded = false,
+}) {
   return new Transaction({
     amount,
     description,
     postedAt: date,
     type,
     categoryId,
+    excluded,
     merchant: description,
   });
 }
@@ -34,6 +42,7 @@ const currentTransactions = [
     date: '2024-01-15',
     categoryId: 'transfer',
     type: 'TRANSFER',
+    excluded: true,
   }),
   transaction({ amount: -50, description: 'Loja sem regra', date: '2024-01-20' }),
 ];
